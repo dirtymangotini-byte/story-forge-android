@@ -1,0 +1,236 @@
+package com.mangotini.storyforge.data
+
+import androidx.room.withTransaction
+import com.mangotini.storyforge.core.TextUtils
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+
+class StoryRepository(private val db: StoryDatabase) {
+
+    fun observeStories(): Flow<List<Story>> = db.storyDao().observeAll()
+
+    fun observeStoryDetail(storyId: Long): Flow<StoryDetail?> {
+        val base = combine(
+            db.storyDao().observe(storyId),
+            db.characterDao().observe(storyId),
+            db.placeDao().observe(storyId),
+            db.subArcDao().observe(storyId),
+            db.chapterDao().observeByStory(storyId)
+        ) { story, characters, places, subArcs, chapters ->
+            if (story == null) {
+                null
+            } else {
+                StoryDetail(
+                    story = story,
+                    characters = characters,
+                    places = places,
+                    subArcs = subArcs,
+                    chapters = chapters,
+                    continuity = emptyList()
+                )
+            }
+        }
+        return combine(base, db.continuityDao().observe(storyId)) { detail, continuity ->
+            detail?.copy(continuity = continuity)
+        }
+    }
+
+    suspend fun storyDetailOnce(storyId: Long): StoryDetail? {
+        val story = db.storyDao().get(storyId) ?: return null
+        return StoryDetail(
+            story = story,
+            characters = db.characterDao().getForStory(storyId),
+            places = db.placeDao().getForStory(storyId),
+            subArcs = db.subArcDao().getForStory(storyId),
+            chapters = db.chapterDao().getByStory(storyId),
+            continuity = db.continuityDao().getForStory(storyId)
+        )
+    }
+
+    suspend fun getStory(storyId: Long): Story? = db.storyDao().get(storyId)
+
+    suspend fun createStory(story: Story, chapterCount: Int): Long {
+        val now = System.currentTimeMillis()
+        return db.withTransaction {
+            val id = db.storyDao().insert(
+                story.copy(
+                    title = story.title.trim().ifBlank { "Untitled story" },
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+            val targetWords = story.wordsPerChapter.coerceIn(200, 20_000)
+            repeat(chapterCount.coerceIn(0, 200)) { index ->
+                db.chapterDao().insert(
+                    Chapter(
+                        storyId = id,
+                        number = index + 1,
+                        targetWords = targetWords,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                )
+            }
+            id
+        }
+    }
+
+    suspend fun updateStory(story: Story) {
+        db.storyDao().update(
+            story.copy(
+                title = story.title.trim().ifBlank { "Untitled story" },
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun updateSummary(storyId: Long, summary: String) {
+        val story = db.storyDao().get(storyId) ?: return
+        db.storyDao().update(story.copy(summary = summary, updatedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun deleteStory(storyId: Long) {
+        db.storyDao().delete(storyId)
+    }
+
+    // ---- Story bible ----
+
+    suspend fun saveCharacter(item: CharacterEntity) {
+        if (item.id == 0L) db.characterDao().insert(item) else db.characterDao().update(item)
+    }
+
+    suspend fun deleteCharacter(id: Long) = db.characterDao().delete(id)
+
+    suspend fun savePlace(item: PlaceEntity) {
+        if (item.id == 0L) db.placeDao().insert(item) else db.placeDao().update(item)
+    }
+
+    suspend fun deletePlace(id: Long) = db.placeDao().delete(id)
+
+    suspend fun saveSubArc(item: SubArc) {
+        if (item.id == 0L) db.subArcDao().insert(item) else db.subArcDao().update(item)
+    }
+
+    suspend fun deleteSubArc(id: Long) = db.subArcDao().delete(id)
+
+    // ---- Continuity ----
+
+    suspend fun saveContinuity(item: ContinuityEntry) {
+        if (item.id == 0L) db.continuityDao().insert(item) else db.continuityDao().update(item)
+    }
+
+    suspend fun deleteContinuity(item: ContinuityEntry) = db.continuityDao().delete(item)
+
+    // ---- Chapters ----
+
+    suspend fun addChapter(storyId: Long): Long {
+        val now = System.currentTimeMillis()
+        return db.withTransaction {
+            val story = db.storyDao().get(storyId) ?: return@withTransaction 0L
+            val nextNumber = (db.chapterDao().maxNumber(storyId) ?: 0) + 1
+            db.chapterDao().insert(
+                Chapter(
+                    storyId = storyId,
+                    number = nextNumber,
+                    targetWords = story.wordsPerChapter.coerceIn(200, 20_000),
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+        }
+    }
+
+    suspend fun updateChapterTarget(chapter: Chapter) {
+        db.chapterDao().update(chapter.copy(updatedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun updateChapterSteer(chapterId: Long, steer: String) {
+        db.chapterDao().updateSteer(chapterId, steer, System.currentTimeMillis())
+    }
+
+    suspend fun setChapterFinished(chapterId: Long, finished: Boolean) {
+        db.chapterDao().setFinished(chapterId, finished, System.currentTimeMillis())
+    }
+
+    suspend fun deleteChapter(chapterId: Long) {
+        db.withTransaction {
+            val chapter = db.chapterDao().get(chapterId) ?: return@withTransaction
+            db.chapterDao().delete(chapterId)
+            val remaining = db.chapterDao().getByStory(chapter.storyId)
+            remaining.forEachIndexed { index, item ->
+                val wanted = index + 1
+                if (item.number != wanted) {
+                    db.chapterDao().update(item.copy(number = wanted, updatedAt = System.currentTimeMillis()))
+                }
+            }
+        }
+    }
+
+    suspend fun getChapter(chapterId: Long): Chapter? = db.chapterDao().get(chapterId)
+
+    fun observeChapter(chapterId: Long): Flow<Chapter?> = db.chapterDao().observe(chapterId)
+
+    // ---- Drafts, versions, finishes ----
+
+    fun observeDraft(chapterId: Long): Flow<ChapterDraft?> = db.chapterDraftDao().observe(chapterId)
+
+    fun observeVersions(chapterId: Long): Flow<List<ChapterVersion>> =
+        db.chapterVersionDao().observe(chapterId)
+
+    suspend fun getDraftText(chapterId: Long): String = db.chapterDraftDao().get(chapterId)?.text ?: ""
+
+    suspend fun latestVersionForChapter(chapterId: Long): ChapterVersion? =
+        db.chapterVersionDao().getLatest(chapterId)
+
+    suspend fun saveDraft(chapterId: Long, text: String) {
+        db.chapterDraftDao().upsert(ChapterDraft(chapterId, text, System.currentTimeMillis()))
+    }
+
+    suspend fun saveVersion(
+        chapterId: Long,
+        text: String,
+        kind: String,
+        instruction: String = ""
+    ): ChapterVersion = db.withTransaction {
+        val nextNumber = (db.chapterVersionDao().maxNumber(chapterId) ?: 0) + 1
+        val version = ChapterVersion(
+            chapterId = chapterId,
+            number = nextNumber,
+            kind = kind,
+            text = text,
+            instruction = instruction.trim(),
+            createdAt = System.currentTimeMillis(),
+            wordCount = TextUtils.countWords(text)
+        )
+        val id = db.chapterVersionDao().insert(version)
+        db.chapterDraftDao().upsert(ChapterDraft(chapterId, text, System.currentTimeMillis()))
+        version.copy(id = id)
+    }
+
+    suspend fun restoreVersion(chapterId: Long, versionId: Long): ChapterVersion? {
+        val old = db.chapterVersionDao().get(versionId) ?: return null
+        if (old.chapterId != chapterId) return null
+        return saveVersion(
+            chapterId = chapterId,
+            text = old.text,
+            kind = VersionKind.RESTORED,
+            instruction = "Restored from version ${old.number}"
+        )
+    }
+
+    suspend fun latestTextForChapter(chapterId: Long): String {
+        val draft = db.chapterDraftDao().get(chapterId)
+        if (draft != null && draft.text.isNotBlank()) return draft.text
+        return db.chapterVersionDao().getLatest(chapterId)?.text ?: ""
+    }
+
+    suspend fun finishChapterWithSummary(chapterId: Long, storyId: Long, summary: String) {
+        db.withTransaction {
+            db.chapterDao().setFinished(chapterId, true, System.currentTimeMillis())
+            val story = db.storyDao().get(storyId) ?: return@withTransaction
+            db.storyDao().update(
+                story.copy(summary = summary, updatedAt = System.currentTimeMillis())
+            )
+        }
+    }
+}

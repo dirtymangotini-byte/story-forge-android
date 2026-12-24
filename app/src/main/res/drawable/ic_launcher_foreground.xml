@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Open book -->
+    <path
+        android:fillColor="#FFF8EC"
+        android:pathData="M25,42 C35,39 46,42 54,49 L54,85 C46,78 35,75 25,78 Z" />
+    <path
+        android:fillColor="#F0E2CC"
+        android:pathData="M83,42 C73,39 62,42 54,49 L54,85 C62,78 73,75 83,78 Z" />
+    <path
+        android:strokeColor="#D97B3F"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M54,50 L54,84 M33,51 C38,50 44,52 48,55 M33,60 C38,59 44,61 48,64 M75,51 C70,50 64,52 60,55 M75,60 C70,59 64,61 60,64" />
+    <!-- Forge spark -->
+    <path
+        android:fillColor="#E9A15E"
+        android:pathData="M54,22 L57,31 L66,32 L59,37.5 L61,47 L54,42 L47,47 L49,37.5 L42,32 L51,31 Z" />
+</vector>
