@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -242,7 +243,11 @@ fun ContinuityCheckScreen(
                         )
                     }
                     else -> items(report.untiedChapters, key = { it.chapterNumber }) { flag ->
-                        SectionCard(modifier = Modifier.testTag("continuity_untied_${flag.chapterNumber}")) {
+                        SectionCard(
+                            modifier = Modifier
+                                .testTag("continuity_untied_${flag.chapterNumber}")
+                                .semantics(mergeDescendants = true) {}
+                        ) {
                             Text(
                                 "Chapter ${flag.chapterNumber}" +
                                     if (flag.chapterTitle.isNotBlank()) ": ${flag.chapterTitle}" else "",
@@ -305,7 +310,11 @@ fun ContinuityCheckScreen(
                             )
                         }
                         itemsIndexed(report.unpaidPromises) { index, promise ->
-                            SectionCard(modifier = Modifier.testTag("continuity_promise_$index")) {
+                            SectionCard(
+                                modifier = Modifier
+                                    .testTag("continuity_promise_$index")
+                                    .semantics(mergeDescendants = true) {}
+                            ) {
                                 Text(
                                     "Chapter ${promise.chapterNumber}: “${promise.sentence}”",
                                     style = MaterialTheme.typography.bodyMedium
