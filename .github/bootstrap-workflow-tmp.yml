@@ -23,6 +23,7 @@ jobs:
           cat .bootstrap/chunk-* | base64 -d | tar -xJf -
           rm -rf .bootstrap
           rm -f .github/workflows/bootstrap.yml
+          rm -f .github/bootstrap-workflow-tmp.yml
           test -f app/build.gradle.kts
           test -f .github/workflows/android.yml
           test -f app/story-forge-debug.keystore
