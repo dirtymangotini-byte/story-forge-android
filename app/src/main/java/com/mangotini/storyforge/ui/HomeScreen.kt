@@ -1,6 +1,7 @@
 package com.mangotini.storyforge.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,6 +47,7 @@ import java.util.Locale
 fun HomeScreen(
     stories: List<Story>,
     settings: AppSettings,
+    update: UpdateUiState,
     onNewStory: () -> Unit,
     onOpenStory: (Long) -> Unit,
     onOpenSettings: () -> Unit
@@ -85,6 +87,18 @@ fun HomeScreen(
         ) {
             item {
                 ActiveProviderBanner(settings = settings, onClick = onOpenSettings)
+            }
+            update.info?.let { info ->
+                item {
+                    NoticeCard(
+                        text = "Version ${info.versionName} (build ${info.buildNumber}) is ready. Tap to open Settings and download it.",
+                        tone = NoticeTone.INFO,
+                        title = "Update available",
+                        modifier = Modifier
+                            .testTag("home_update_banner")
+                            .clickable(onClick = onOpenSettings)
+                    )
+                }
             }
             if (stories.isEmpty()) {
                 item {

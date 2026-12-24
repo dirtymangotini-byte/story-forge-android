@@ -60,7 +60,11 @@ import com.mangotini.storyforge.ai.ArcGoalProposal
 import com.mangotini.storyforge.ai.TargetProposal
 import com.mangotini.storyforge.ai.ActiveProviderState
 import com.mangotini.storyforge.ai.activeProviderState
+import com.mangotini.storyforge.core.BeatSheetOps
+import com.mangotini.storyforge.core.ChapterPurposeCheck
+import com.mangotini.storyforge.core.StructureTemplates
 import com.mangotini.storyforge.core.TextUtils
+import com.mangotini.storyforge.data.Beat
 import com.mangotini.storyforge.data.Chapter
 import com.mangotini.storyforge.data.CharacterEntity
 import com.mangotini.storyforge.data.ContinuityEntry
@@ -124,6 +128,18 @@ class StoryViewModel(
     fun saveContinuity(item: ContinuityEntry) = mutate { repository.saveContinuity(item) }
 
     fun deleteContinuity(item: ContinuityEntry) = mutate { repository.deleteContinuity(item) }
+
+    // ---- Beat sheet ----
+
+    fun applyBeatTemplate(templateKey: String) = mutate { repository.applyBeatTemplate(storyId, templateKey) }
+
+    fun addBeat(title: String, purpose: String) = mutate { repository.addBeat(storyId, title, purpose) }
+
+    fun saveBeat(beat: Beat) = mutate { repository.saveBeat(beat) }
+
+    fun deleteBeat(id: Long) = mutate { repository.deleteBeat(id) }
+
+    fun moveBeat(beatId: Long, delta: Int) = mutate { repository.moveBeat(storyId, beatId, delta) }
 
     fun saveTarget(chapter: Chapter) = mutate { repository.updateChapterTarget(chapter) }
 
@@ -204,6 +220,8 @@ fun StoryScreen(
     onBack: () -> Unit,
     onSelectTab: (StoryTab) -> Unit,
     onOpenChapter: (Long, Long) -> Unit,
+    onOpenBeatSheet: () -> Unit,
+    onOpenContinuityCheck: () -> Unit,
     onOpenSettings: () -> Unit,
     onStoryDeleted: () -> Unit
 ) {
@@ -275,6 +293,8 @@ fun StoryScreen(
                         onEditStory = { dialog = StoryDialog.EditStory(current.story) },
                         onEditArc = { dialog = StoryDialog.ArcGoals(current.story) },
                         onSaveSummary = { viewModel.updateSummary(it) },
+                        onOpenBeatSheet = onOpenBeatSheet,
+                        onOpenContinuityCheck = onOpenContinuityCheck,
                         onDeleteStory = { dialog = StoryDialog.DeleteStory(current.story) }
                     )
                     StoryTab.BIBLE -> BibleTab(
@@ -360,6 +380,7 @@ fun StoryScreen(
             chapter = active.chapter,
             subArcs = currentDetail?.subArcs.orEmpty(),
             defaultWords = currentDetail?.story?.wordsPerChapter ?: 2500,
+            beats = currentDetail?.beats.orEmpty(),
             onDismiss = { dialog = null },
             onSave = {
                 viewModel.saveTarget(it)
@@ -445,12 +466,14 @@ private fun OverviewTab(
     onEditStory: () -> Unit,
     onEditArc: () -> Unit,
     onSaveSummary: (String) -> Unit,
+    onOpenBeatSheet: () -> Unit,
+    onOpenContinuityCheck: () -> Unit,
     onDeleteStory: () -> Unit
 ) {
     val story = detail.story
     var editingSummary by remember { mutableStateOf(false) }
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().testTag("overview_list"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -500,6 +523,32 @@ private fun OverviewTab(
                 )
                 Text(
                     "This rolling summary is sent with every chapter prompt. Finish chapter with AI updates it; the AI is told to use only facts already in the summary and the chapter.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        item {
+            SectionCard(title = "Story craft") {
+                val template = StructureTemplates.byKey(story.structure)
+                val activeBeats = detail.beats.filter { !it.isSkipped }
+                InfoLine(
+                    "Beat sheet",
+                    (template?.displayName ?: story.structure.ifBlank { "Not chosen" }) +
+                        " · ${detail.beats.size} beats · ${activeBeats.count { it.chapterNumber != null }} mapped to chapters"
+                )
+                FilledTonalButton(
+                    onClick = onOpenBeatSheet,
+                    modifier = Modifier.fillMaxWidth().testTag("open_beat_sheet")
+                ) { Text("Open beat sheet") }
+                FilledTonalButton(
+                    onClick = onOpenContinuityCheck,
+                    modifier = Modifier.fillMaxWidth().testTag("open_continuity_check")
+                ) { Text("Run continuity check") }
+                Text(
+                    "Each beat has a plain-English purpose. Map a beat to a chapter to use its purpose in the " +
+                        "chapter-purpose check. The continuity check lists open threads, untied chapter purposes, and " +
+                        "unpaid promises from your own text only.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -579,7 +628,7 @@ private fun BibleTab(
     onDeleteContinuity: (ContinuityEntry) -> Unit
 ) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().testTag("bible_list"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -851,7 +900,7 @@ private fun ChaptersTab(
 ) {
     val story = detail.story
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().testTag("chapters_list"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -889,6 +938,8 @@ private fun ChaptersTab(
                 val targetWords = if (chapter.targetWords > 0) chapter.targetWords else story.wordsPerChapter
                 val arcTitles = detail.subArcs.filter { it.id in TextUtils.parseIds(chapter.subArcIds) }
                     .map { it.title.trim().ifBlank { "Untitled sub-arc" } }
+                val purposeStatus = ChapterPurposeCheck.evaluate(chapter, detail.beats)
+                val mappedBeats = BeatSheetOps.mappedToChapter(detail.beats, chapter.number)
                 Card(
                     shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -927,14 +978,31 @@ private fun ChaptersTab(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        if (chapter.purpose.isBlank()) {
+                        if (!purposeStatus.ready) {
                             Text(
-                                "No purpose yet. Generation is blocked until this chapter has a purpose.",
+                                "No purpose yet. Generation is blocked until this chapter has a purpose, or a beat with a purpose is mapped to it.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
                         } else {
-                            Text(chapter.purpose.trim(), style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                if (purposeStatus.fromBeat) {
+                                    "Purpose (from beat \"${purposeStatus.beatTitle}\"): ${purposeStatus.effectivePurpose}"
+                                } else {
+                                    purposeStatus.effectivePurpose
+                                },
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                        if (mappedBeats.isNotEmpty()) {
+                            Text(
+                                "Beat: " + mappedBeats.joinToString("; ") { beat ->
+                                    beat.title.trim().ifBlank { "Untitled beat" } + if (beat.isSkipped) " (skipped)" else ""
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.testTag("chapter_beat_${chapter.number}")
+                            )
                         }
                         if (chapter.beats.isNotBlank()) {
                             Text(

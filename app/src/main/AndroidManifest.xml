@@ -1,8 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Used only for the AI provider selected in Settings and for local Ollama / LM Studio. -->
+    <!-- Story Forge uses the internet only for two things: checking GitHub Releases for app
+         updates and downloading one, and sending story text to the AI provider selected in
+         Settings when the user taps an AI action. Nothing else uses the network. -->
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Lets Story Forge open the Android package installer for its own downloaded update.
+         Android asks the user to allow installs from Story Forge, and Story Forge never
+         installs anything unless the user taps Install update. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- Lets Story Forge find the Android package installer for its own update on Android 11+. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="content" android:mimeType="application/vnd.android.package-archive" />
+        </intent>
+    </queries>
 
     <!--
         Cleartext traffic is enabled in the manifest only so a user can choose

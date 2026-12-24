@@ -8,6 +8,8 @@ import com.mangotini.storyforge.data.SettingsRepository
 import com.mangotini.storyforge.data.StoryDatabase
 import com.mangotini.storyforge.data.StoryRepository
 import com.mangotini.storyforge.security.SecretCipher
+import com.mangotini.storyforge.updates.UpdateCheck
+import com.mangotini.storyforge.updates.UpdateManager
 
 class StoryForgeApp : Application() {
     lateinit var container: AppContainer
@@ -25,4 +27,12 @@ class AppContainer(context: Context) {
     val storyRepository: StoryRepository = StoryRepository(database)
     val aiClient: AiClient = AiClient()
     val aiService: AiService = AiService(settingsRepository, aiClient)
+
+    /**
+     * Test seam: the instrumentation journey points this at a local MockWebServer. In the app
+     * it always stays at GitHub.
+     */
+    @Volatile
+    var updateApiBaseUrl: String = UpdateCheck.API_BASE_URL
+    val updateManager: UpdateManager = UpdateManager(context) { updateApiBaseUrl }
 }

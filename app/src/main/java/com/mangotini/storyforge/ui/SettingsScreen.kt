@@ -1,5 +1,7 @@
 package com.mangotini.storyforge.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -24,6 +27,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -46,6 +50,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.mangotini.storyforge.AppContainer
+import com.mangotini.storyforge.BuildConfig
 import com.mangotini.storyforge.ai.ActiveProviderState
 import com.mangotini.storyforge.ai.AppSettings
 import com.mangotini.storyforge.ai.MAX_CONTEXT_BUDGET
@@ -81,9 +86,21 @@ private data class ProviderForm(
 fun SettingsScreen(
     container: AppContainer,
     settings: AppSettings,
+    update: UpdateUiState,
+    onCheckForUpdates: () -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit,
+    canInstallUpdates: () -> Boolean,
+    onDismissUpdate: () -> Unit,
+    onInstallPermissionResult: (Boolean) -> Unit,
+    installSettingsIntent: () -> android.content.Intent,
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val installPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { onInstallPermissionResult(canInstallUpdates()) }
+    var showInstallPermissionDialog by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(ProviderType.OPENAI) }
     var form by remember(selected) { mutableStateOf(ProviderForm.from(settings.provider(selected))) }
     var busy by remember(selected) { mutableStateOf(false) }
@@ -450,20 +467,140 @@ fun SettingsScreen(
             SectionCard(title = "Keys and privacy") {
                 Text(
                     "Story Forge stores stories in a local Room database on this phone. There is no account and no app server. " +
-                        "When you tap Generate, Continue, Rewrite, Regenerate, Finish chapter with AI, or an AI suggestion button, " +
-                        "the needed story context is sent to your active provider only. Manual writing never uses the network.",
+                        "Story Forge uses the internet only for two things: checking GitHub Releases for app updates and " +
+                        "downloading one, and sending story text to the AI provider you choose when you tap an AI action. " +
+                        "Nothing else goes online. Manual writing never uses the network.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("settings_internet_statement")
                 )
                 Text(
-                    "P1 has no on-device AI model. If you have no provider or key, AI actions show a plain warning and do nothing; " +
+                    "Story Forge has no on-device AI model. If you have no provider or key, AI actions show a plain warning and do nothing; " +
                         "you can still plan and write every chapter by hand.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+
+            SectionCard(title = "App updates") {
+                Text(
+                    "Installed: version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag("settings_installed_version")
+                )
+                Text(
+                    "Updates come from GitHub Releases. Story Forge checks its own GitHub Releases for a newer build, " +
+                        "compares the build number (versionCode) with the installed one, and shows you the new version and " +
+                        "what changed before you download it. Story Forge uses the internet only for the update check and " +
+                        "download, and for the AI provider calls you make. One quiet check runs at app start at most once a day.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = onCheckForUpdates,
+                    enabled = !update.checking && !update.downloading,
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_check_updates")
+                ) {
+                    if (update.checking) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = LocalContentColor.current
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Checking GitHub…")
+                    } else {
+                        Text("Check for updates")
+                    }
+                }
+                update.info?.let { info ->
+                    Text(
+                        "Version ${info.versionName} (build ${info.buildNumber}) is available",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.testTag("settings_update_available")
+                    )
+                    Text(
+                        info.notes,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("settings_update_notes")
+                    )
+                    Button(
+                        onClick = {
+                            when {
+                                update.downloading -> Unit
+                                update.downloadedPath == null -> onDownloadUpdate()
+                                canInstallUpdates() -> onInstallUpdate()
+                                else -> showInstallPermissionDialog = true
+                            }
+                        },
+                        enabled = !update.downloading,
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_update_action")
+                    ) {
+                        if (update.downloading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = LocalContentColor.current
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Downloading…")
+                        } else {
+                            Text(if (update.downloadedPath == null) "Download update" else "Install update")
+                        }
+                    }
+                    Text(
+                        "The APK is checked for the Story Forge package, a version that is not lower, and the same signing key " +
+                            "before the installer opens. Android will open the installer. Story Forge never installs anything " +
+                            "unless you tap Install update. Android may ask you to allow installs from Story Forge.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(
+                        onClick = onDismissUpdate,
+                        enabled = !update.downloading,
+                        modifier = Modifier.testTag("settings_update_dismiss")
+                    ) { Text("Dismiss this version") }
+                }
+                update.message?.let { message ->
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.testTag("settings_update_message")
+                    )
+                }
+            }
             Spacer(Modifier.height(8.dp))
         }
+    }
+
+    if (showInstallPermissionDialog) {
+        AlertDialog(
+            onDismissRequest = { showInstallPermissionDialog = false },
+            title = { Text("Allow Story Forge to install updates") },
+            text = {
+                Text(
+                    "Android needs your permission before Story Forge can open the update installer. This lets Story Forge " +
+                        "install its own updates only. Story Forge never installs anything unless you tap Install update. " +
+                        "You can turn this off again later in Android settings."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showInstallPermissionDialog = false
+                        runCatching { installPermissionLauncher.launch(installSettingsIntent()) }
+                    },
+                    modifier = Modifier.testTag("open_install_settings")
+                ) { Text("Open settings") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showInstallPermissionDialog = false },
+                    modifier = Modifier.testTag("install_not_now")
+                ) { Text("Not now") }
+            }
+        )
     }
 
     if (confirmRemoveKey) {

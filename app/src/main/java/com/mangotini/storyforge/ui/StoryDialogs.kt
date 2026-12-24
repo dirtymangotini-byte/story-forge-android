@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.mangotini.storyforge.ai.ArcGoalProposal
 import com.mangotini.storyforge.ai.TargetProposal
 import com.mangotini.storyforge.core.TextUtils
+import com.mangotini.storyforge.data.Beat
 import com.mangotini.storyforge.data.Chapter
 import com.mangotini.storyforge.data.CharacterEntity
 import com.mangotini.storyforge.data.ContinuityEntry
@@ -52,9 +53,9 @@ data class TargetForm(
     val targetWordsText: String,
     val subArcIds: Set<Long>
 ) {
-    fun validationForSave(): String? {
-        if (purpose.isBlank()) {
-            return "Write a one-sentence purpose before saving. Generation is blocked without one."
+    fun validationForSave(mappedBeat: Beat? = null): String? {
+        if (purpose.isBlank() && mappedBeat == null) {
+            return "Write a one-sentence purpose before saving, or map a beat from your beat sheet to this chapter."
         }
         val words = targetWordsText.trim().toIntOrNull()
             ?: return "Target length must be a whole number from 50 to 20,000 words."
@@ -96,6 +97,7 @@ fun TargetEditorDialog(
     chapter: Chapter,
     subArcs: List<SubArc>,
     defaultWords: Int,
+    beats: List<Beat> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (Chapter) -> Unit,
     onSuggest: suspend (Chapter) -> Result<TargetProposal>
@@ -105,6 +107,9 @@ fun TargetEditorDialog(
     var error by remember { mutableStateOf<UiError?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var aiBusy by remember { mutableStateOf(false) }
+    val mappedBeat = beats
+        .filter { !it.isSkipped && it.chapterNumber == chapter.number && it.purpose.isNotBlank() }
+        .minWithOrNull(compareBy({ it.position }, { it.id }))
 
     fun suggest() {
         if (aiBusy) return
@@ -155,7 +160,7 @@ fun TargetEditorDialog(
         title = "Chapter ${chapter.number} target",
         onDismiss = onDismiss,
         onSave = {
-            val validation = form.validationForSave()
+            val validation = form.validationForSave(mappedBeat)
             if (validation != null) {
                 error = UiError(validation)
             } else {
@@ -180,11 +185,26 @@ fun TargetEditorDialog(
         }
         if (aiBusy) BusyRow("Asking your provider for a chapter target…")
         if (notice != null) NoticeCard(notice!!, NoticeTone.INFO)
+        if (mappedBeat != null) {
+            NoticeCard(
+                "This chapter is mapped to the beat \"${mappedBeat.title}\". Its plain-English purpose is used if the purpose field is empty: ${mappedBeat.purpose}",
+                NoticeTone.INFO,
+                Modifier.testTag("target_beat_notice")
+            )
+        }
         LabeledField(
             value = form.purpose,
             onValueChange = { form = form.copy(purpose = it); error = null },
-            label = "Purpose — what changes in this chapter (required)",
-            placeholder = "One clear sentence. Generation is blocked while this is blank.",
+            label = if (mappedBeat != null) {
+                "Purpose — what changes in this chapter (optional: the mapped beat's purpose is used when empty)"
+            } else {
+                "Purpose — what changes in this chapter (required)"
+            },
+            placeholder = if (mappedBeat != null) {
+                "Leave empty to use the purpose from beat \"${mappedBeat.title}\", or write your own."
+            } else {
+                "One clear sentence. Generation is blocked while this is blank."
+            },
             singleLine = false,
             minLines = 2,
             testTag = "target_purpose"
