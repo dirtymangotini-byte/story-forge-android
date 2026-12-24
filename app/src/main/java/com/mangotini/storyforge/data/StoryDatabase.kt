@@ -209,6 +209,78 @@ interface BeatDao {
     suspend fun shiftChaptersDown(storyId: Long, number: Int)
 }
 
+@Dao
+interface ScenePlanDao {
+    @Query("SELECT * FROM scene_plans WHERE storyId = :storyId ORDER BY position ASC, id ASC")
+    fun observe(storyId: Long): Flow<List<ScenePlan>>
+
+    @Query("SELECT * FROM scene_plans WHERE storyId = :storyId ORDER BY position ASC, id ASC")
+    suspend fun getForStory(storyId: Long): List<ScenePlan>
+
+    @Insert
+    suspend fun insert(item: ScenePlan): Long
+
+    @Update
+    suspend fun update(item: ScenePlan)
+
+    @Query("DELETE FROM scene_plans WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
+interface TryFailDao {
+    @Query("SELECT * FROM try_fail_goals WHERE storyId = :storyId ORDER BY createdAt ASC, id ASC")
+    fun observeGoals(storyId: Long): Flow<List<TryFailGoal>>
+
+    @Query("SELECT * FROM try_fail_goals WHERE storyId = :storyId ORDER BY createdAt ASC, id ASC")
+    suspend fun getGoalsForStory(storyId: Long): List<TryFailGoal>
+
+    @Insert
+    suspend fun insertGoal(goal: TryFailGoal): Long
+
+    @Update
+    suspend fun updateGoal(goal: TryFailGoal)
+
+    @Query("DELETE FROM try_fail_goals WHERE id = :id")
+    suspend fun deleteGoal(id: Long)
+
+    @Query("SELECT * FROM try_fail_attempts WHERE storyId = :storyId ORDER BY position ASC, id ASC")
+    fun observeAttempts(storyId: Long): Flow<List<TryFailAttempt>>
+
+    @Query("SELECT * FROM try_fail_attempts WHERE storyId = :storyId ORDER BY position ASC, id ASC")
+    suspend fun getAttemptsForStory(storyId: Long): List<TryFailAttempt>
+
+    @Query("SELECT MAX(position) FROM try_fail_attempts WHERE goalId = :goalId")
+    suspend fun maxAttemptPosition(goalId: Long): Int?
+
+    @Insert
+    suspend fun insertAttempt(attempt: TryFailAttempt): Long
+
+    @Update
+    suspend fun updateAttempt(attempt: TryFailAttempt)
+
+    @Query("DELETE FROM try_fail_attempts WHERE id = :id")
+    suspend fun deleteAttempt(id: Long)
+}
+
+@Dao
+interface PromiseDao {
+    @Query("SELECT * FROM story_promises WHERE storyId = :storyId ORDER BY createdAt ASC, id ASC")
+    fun observe(storyId: Long): Flow<List<StoryPromise>>
+
+    @Query("SELECT * FROM story_promises WHERE storyId = :storyId ORDER BY createdAt ASC, id ASC")
+    suspend fun getForStory(storyId: Long): List<StoryPromise>
+
+    @Insert
+    suspend fun insert(item: StoryPromise): Long
+
+    @Update
+    suspend fun update(item: StoryPromise)
+
+    @Delete
+    suspend fun delete(item: StoryPromise)
+}
+
 @Database(
     entities = [
         Story::class,
@@ -219,10 +291,14 @@ interface BeatDao {
         ChapterDraft::class,
         ChapterVersion::class,
         ContinuityEntry::class,
-        Beat::class
+        Beat::class,
+        ScenePlan::class,
+        TryFailGoal::class,
+        TryFailAttempt::class,
+        StoryPromise::class
     ],
-    version = 2,
-    exportSchema = false
+    version = 3,
+    exportSchema = true
 )
 abstract class StoryDatabase : RoomDatabase() {
     abstract fun storyDao(): StoryDao
@@ -234,6 +310,9 @@ abstract class StoryDatabase : RoomDatabase() {
     abstract fun chapterVersionDao(): ChapterVersionDao
     abstract fun continuityDao(): ContinuityDao
     abstract fun beatDao(): BeatDao
+    abstract fun scenePlanDao(): ScenePlanDao
+    abstract fun tryFailDao(): TryFailDao
+    abstract fun promiseDao(): PromiseDao
 
     companion object {
         /** Adds the story_beats table. Existing stories keep every row; they start with no beats. */
@@ -256,9 +335,74 @@ abstract class StoryDatabase : RoomDatabase() {
             }
         }
 
+        /** Adds the scene-and-sequel, try-fail, and promise tables. Existing stories keep every row. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `scene_plans` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`storyId` INTEGER NOT NULL, " +
+                        "`chapterId` INTEGER NOT NULL, " +
+                        "`position` INTEGER NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`sceneGoal` TEXT NOT NULL, " +
+                        "`sceneConflict` TEXT NOT NULL, " +
+                        "`sceneSetback` TEXT NOT NULL, " +
+                        "`sequelReaction` TEXT NOT NULL, " +
+                        "`sequelDilemma` TEXT NOT NULL, " +
+                        "`sequelDecision` TEXT NOT NULL, " +
+                        "FOREIGN KEY(`storyId`) REFERENCES `stories`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                        "FOREIGN KEY(`chapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_scene_plans_storyId` ON `scene_plans` (`storyId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_scene_plans_chapterId` ON `scene_plans` (`chapterId`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `try_fail_goals` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`storyId` INTEGER NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`storyId`) REFERENCES `stories`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_try_fail_goals_storyId` ON `try_fail_goals` (`storyId`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `try_fail_attempts` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`goalId` INTEGER NOT NULL, " +
+                        "`storyId` INTEGER NOT NULL, " +
+                        "`position` INTEGER NOT NULL, " +
+                        "`chapterId` INTEGER, " +
+                        "`attempt` TEXT NOT NULL, " +
+                        "`outcome` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`goalId`) REFERENCES `try_fail_goals`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                        "FOREIGN KEY(`storyId`) REFERENCES `stories`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                        "FOREIGN KEY(`chapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_try_fail_attempts_goalId` ON `try_fail_attempts` (`goalId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_try_fail_attempts_storyId` ON `try_fail_attempts` (`storyId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_try_fail_attempts_chapterId` ON `try_fail_attempts` (`chapterId`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `story_promises` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`storyId` INTEGER NOT NULL, " +
+                        "`text` TEXT NOT NULL, " +
+                        "`setupChapterId` INTEGER NOT NULL, " +
+                        "`payoffChapterId` INTEGER, " +
+                        "`createdAt` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`storyId`) REFERENCES `stories`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                        "FOREIGN KEY(`setupChapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                        "FOREIGN KEY(`payoffChapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_story_promises_storyId` ON `story_promises` (`storyId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_story_promises_setupChapterId` ON `story_promises` (`setupChapterId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_story_promises_payoffChapterId` ON `story_promises` (`payoffChapterId`)")
+            }
+        }
+
         fun create(context: Context): StoryDatabase =
             Room.databaseBuilder(context.applicationContext, StoryDatabase::class.java, "story-forge.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

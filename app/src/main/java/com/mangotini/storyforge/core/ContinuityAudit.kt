@@ -20,6 +20,15 @@ data class UnpaidPromise(
     val keywords: List<String>
 )
 
+/** A promise the user registered in the promise and payoff register. */
+data class RegisteredPromiseStatus(
+    val setupChapter: Int,
+    val payoffChapter: Int?,
+    val text: String,
+    val paidOff: Boolean,
+    val message: String
+)
+
 data class ContinuityReport(
     val bibleNotes: List<OpenContinuityItem>,
     val summaryPresent: Boolean,
@@ -29,7 +38,8 @@ data class ContinuityReport(
     val chaptersWithText: Int,
     val promisesFound: Int,
     val paidPromises: Int,
-    val unpaidPromises: List<UnpaidPromise>
+    val unpaidPromises: List<UnpaidPromise>,
+    val registeredPromises: List<RegisteredPromiseStatus>
 )
 
 /**
@@ -180,6 +190,33 @@ object ContinuityAudit {
             }
         }
 
+        val chapterById = chapters.associateBy { it.id }
+        val registeredPromises = detail.promises.mapNotNull { promise ->
+            val setup = chapterById[promise.setupChapterId] ?: return@mapNotNull null
+            val text = promise.text.trim()
+            if (text.isBlank()) return@mapNotNull null
+            val payoff = promise.payoffChapterId?.let { chapterById[it] }
+            val payoffNumber = payoff?.number
+            val paidOff = payoffNumber != null && payoffNumber > setup.number
+            val message = when {
+                promise.payoffChapterId == null ->
+                    "Set up in Chapter ${setup.number}. No payoff chapter is tied yet."
+                payoff == null ->
+                    "Set up in Chapter ${setup.number}. The payoff chapter is no longer in this story."
+                !paidOff ->
+                    "Set up in Chapter ${setup.number}. The payoff chapter must come after the setup chapter."
+                else ->
+                    "Set up in Chapter ${setup.number}. Payoff tied to Chapter $payoffNumber."
+            }
+            RegisteredPromiseStatus(
+                setupChapter = setup.number,
+                payoffChapter = if (paidOff) payoffNumber else null,
+                text = text,
+                paidOff = paidOff,
+                message = message
+            )
+        }
+
         return ContinuityReport(
             bibleNotes = bibleNotes,
             summaryPresent = summary.isNotBlank(),
@@ -189,7 +226,8 @@ object ContinuityAudit {
             chaptersWithText = chaptersWithText,
             promisesFound = promisesFound,
             paidPromises = paidPromises,
-            unpaidPromises = unpaid
+            unpaidPromises = unpaid,
+            registeredPromises = registeredPromises
         )
     }
 

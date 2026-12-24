@@ -45,10 +45,14 @@ sealed interface Screen {
     data object Home : Screen
     data object Wizard : Screen
     data object Settings : Screen
+    data object WhatsNew : Screen
     data class Story(val storyId: Long, val tab: StoryTab = StoryTab.OVERVIEW) : Screen
     data class Chapter(val storyId: Long, val chapterId: Long) : Screen
     data class BeatSheet(val storyId: Long) : Screen
     data class ContinuityCheck(val storyId: Long) : Screen
+    data class SceneSequel(val storyId: Long) : Screen
+    data class TryFail(val storyId: Long) : Screen
+    data class Promises(val storyId: Long) : Screen
 }
 
 /** State of the in-app updater that talks to GitHub Releases. */
@@ -202,6 +206,10 @@ class MainViewModel(
         stack.add(Screen.Settings)
     }
 
+    fun openWhatsNew() {
+        stack.add(Screen.WhatsNew)
+    }
+
     fun openStory(storyId: Long) {
         stack.add(Screen.Story(storyId, StoryTab.OVERVIEW))
     }
@@ -216,6 +224,18 @@ class MainViewModel(
 
     fun openContinuityCheck(storyId: Long) {
         stack.add(Screen.ContinuityCheck(storyId))
+    }
+
+    fun openSceneSequel(storyId: Long) {
+        stack.add(Screen.SceneSequel(storyId))
+    }
+
+    fun openTryFail(storyId: Long) {
+        stack.add(Screen.TryFail(storyId))
+    }
+
+    fun openPromises(storyId: Long) {
+        stack.add(Screen.Promises(storyId))
     }
 
     fun onStoryCreated(storyId: Long) {
@@ -290,8 +310,10 @@ fun StoryForgeRoot(container: AppContainer) {
                 onDismissUpdate = viewModel::dismissUpdate,
                 onInstallPermissionResult = viewModel::onInstallPermissionResult,
                 installSettingsIntent = viewModel::installPermissionSettingsIntent,
+                onOpenWhatsNew = viewModel::openWhatsNew,
                 onBack = { viewModel.goBack() }
             )
+            Screen.WhatsNew -> WhatsNewScreen(onBack = { viewModel.goBack() })
             is Screen.Story -> StoryScreen(
                 container = container,
                 storyId = active.storyId,
@@ -302,6 +324,9 @@ fun StoryForgeRoot(container: AppContainer) {
                 onOpenChapter = { storyId, chapterId -> viewModel.openChapter(storyId, chapterId) },
                 onOpenBeatSheet = { viewModel.openBeatSheet(active.storyId) },
                 onOpenContinuityCheck = { viewModel.openContinuityCheck(active.storyId) },
+                onOpenSceneSequel = { viewModel.openSceneSequel(active.storyId) },
+                onOpenTryFail = { viewModel.openTryFail(active.storyId) },
+                onOpenPromises = { viewModel.openPromises(active.storyId) },
                 onOpenSettings = viewModel::openSettings,
                 onStoryDeleted = viewModel::returnHome
             )
@@ -319,6 +344,21 @@ fun StoryForgeRoot(container: AppContainer) {
                 onBack = { viewModel.goBack() }
             )
             is Screen.ContinuityCheck -> ContinuityCheckScreen(
+                container = container,
+                storyId = active.storyId,
+                onBack = { viewModel.goBack() }
+            )
+            is Screen.SceneSequel -> SceneSequelScreen(
+                container = container,
+                storyId = active.storyId,
+                onBack = { viewModel.goBack() }
+            )
+            is Screen.TryFail -> TryFailScreen(
+                container = container,
+                storyId = active.storyId,
+                onBack = { viewModel.goBack() }
+            )
+            is Screen.Promises -> PromisesScreen(
                 container = container,
                 storyId = active.storyId,
                 onBack = { viewModel.goBack() }

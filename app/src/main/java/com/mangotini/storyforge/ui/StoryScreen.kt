@@ -69,10 +69,14 @@ import com.mangotini.storyforge.data.Chapter
 import com.mangotini.storyforge.data.CharacterEntity
 import com.mangotini.storyforge.data.ContinuityEntry
 import com.mangotini.storyforge.data.PlaceEntity
+import com.mangotini.storyforge.data.ScenePlan
 import com.mangotini.storyforge.data.Story
 import com.mangotini.storyforge.data.StoryDetail
+import com.mangotini.storyforge.data.StoryPromise
 import com.mangotini.storyforge.data.StoryRepository
 import com.mangotini.storyforge.data.SubArc
+import com.mangotini.storyforge.data.TryFailAttempt
+import com.mangotini.storyforge.data.TryFailGoal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -140,6 +144,28 @@ class StoryViewModel(
     fun deleteBeat(id: Long) = mutate { repository.deleteBeat(id) }
 
     fun moveBeat(beatId: Long, delta: Int) = mutate { repository.moveBeat(storyId, beatId, delta) }
+
+    // ---- Scene and sequel ----
+
+    fun saveScenePlan(plan: ScenePlan) = mutate { repository.saveScenePlan(plan) }
+
+    fun deleteScenePlan(id: Long) = mutate { repository.deleteScenePlan(id) }
+
+    // ---- Try-fail cycles ----
+
+    fun saveTryFailGoal(goal: TryFailGoal) = mutate { repository.saveTryFailGoal(goal) }
+
+    fun deleteTryFailGoal(id: Long) = mutate { repository.deleteTryFailGoal(id) }
+
+    fun saveTryFailAttempt(attempt: TryFailAttempt) = mutate { repository.saveTryFailAttempt(attempt) }
+
+    fun deleteTryFailAttempt(id: Long) = mutate { repository.deleteTryFailAttempt(id) }
+
+    // ---- Promise and payoff ----
+
+    fun savePromise(item: StoryPromise) = mutate { repository.savePromise(item) }
+
+    fun deletePromise(item: StoryPromise) = mutate { repository.deletePromise(item) }
 
     fun saveTarget(chapter: Chapter) = mutate { repository.updateChapterTarget(chapter) }
 
@@ -222,6 +248,9 @@ fun StoryScreen(
     onOpenChapter: (Long, Long) -> Unit,
     onOpenBeatSheet: () -> Unit,
     onOpenContinuityCheck: () -> Unit,
+    onOpenSceneSequel: () -> Unit,
+    onOpenTryFail: () -> Unit,
+    onOpenPromises: () -> Unit,
     onOpenSettings: () -> Unit,
     onStoryDeleted: () -> Unit
 ) {
@@ -295,6 +324,9 @@ fun StoryScreen(
                         onSaveSummary = { viewModel.updateSummary(it) },
                         onOpenBeatSheet = onOpenBeatSheet,
                         onOpenContinuityCheck = onOpenContinuityCheck,
+                        onOpenSceneSequel = onOpenSceneSequel,
+                        onOpenTryFail = onOpenTryFail,
+                        onOpenPromises = onOpenPromises,
                         onDeleteStory = { dialog = StoryDialog.DeleteStory(current.story) }
                     )
                     StoryTab.BIBLE -> BibleTab(
@@ -468,6 +500,9 @@ private fun OverviewTab(
     onSaveSummary: (String) -> Unit,
     onOpenBeatSheet: () -> Unit,
     onOpenContinuityCheck: () -> Unit,
+    onOpenSceneSequel: () -> Unit,
+    onOpenTryFail: () -> Unit,
+    onOpenPromises: () -> Unit,
     onDeleteStory: () -> Unit
 ) {
     val story = detail.story
@@ -545,10 +580,35 @@ private fun OverviewTab(
                     onClick = onOpenContinuityCheck,
                     modifier = Modifier.fillMaxWidth().testTag("open_continuity_check")
                 ) { Text("Run continuity check") }
+                InfoLine(
+                    "Scene & sequel plans",
+                    "${detail.scenePlans.size} plan(s)"
+                )
+                FilledTonalButton(
+                    onClick = onOpenSceneSequel,
+                    modifier = Modifier.fillMaxWidth().testTag("open_scene_sequel")
+                ) { Text("Plan scene & sequel") }
+                InfoLine(
+                    "Try-fail cycles",
+                    "${detail.tryFailGoals.size} goal(s) · ${detail.tryFailAttempts.size} tries"
+                )
+                FilledTonalButton(
+                    onClick = onOpenTryFail,
+                    modifier = Modifier.fillMaxWidth().testTag("open_try_fail")
+                ) { Text("Track try-fail cycles") }
+                InfoLine(
+                    "Promise & payoff",
+                    "${detail.promises.size} registered · ${detail.promises.count { it.payoffChapterId == null }} not tied to a payoff chapter"
+                )
+                FilledTonalButton(
+                    onClick = onOpenPromises,
+                    modifier = Modifier.fillMaxWidth().testTag("open_promises")
+                ) { Text("Open promise & payoff register") }
                 Text(
                     "Each beat has a plain-English purpose. Map a beat to a chapter to use its purpose in the " +
                         "chapter-purpose check. The continuity check lists open threads, untied chapter purposes, and " +
-                        "unpaid promises from your own text only.",
+                        "unpaid promises from your own text only. Scene and sequel plans, try-fail cycles, and the " +
+                        "promise register go into the chapter AI prompt.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

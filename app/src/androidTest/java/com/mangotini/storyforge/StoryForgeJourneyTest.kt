@@ -46,6 +46,7 @@ class StoryForgeJourneyTest {
     private val requestCount = AtomicInteger(0)
     private val releaseRequests = AtomicInteger(0)
     private val updateApkRequests = AtomicInteger(0)
+    private val providerBodies = java.util.Collections.synchronizedList(mutableListOf<String>())
     private lateinit var baseUrl: String
     private lateinit var apkBytes: ByteArray
 
@@ -54,6 +55,7 @@ class StoryForgeJourneyTest {
         requestCount.set(0)
         releaseRequests.set(0)
         updateApkRequests.set(0)
+        providerBodies.clear()
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -62,6 +64,7 @@ class StoryForgeJourneyTest {
                     path == "/v1/chat/completions" -> {
                         requestCount.incrementAndGet()
                         val body = request.body.readUtf8()
+                        providerBodies += body
                         when {
                             body.contains("Reply with the single word OK.") -> jsonOk("OK")
                             body.contains("fresh new full draft") -> sseResponse(regenerateBody)
@@ -76,7 +79,7 @@ class StoryForgeJourneyTest {
                             .setHeader("Content-Type", "application/json")
                             .setBody(releaseJson())
                     }
-                    path == "/download/story-forge-0.3.0-debug.apk" -> {
+                    path == "/download/story-forge-0.4.0-debug.apk" -> {
                         updateApkRequests.incrementAndGet()
                         MockResponse().setResponseCode(200)
                             .setHeader("Content-Type", "application/octet-stream")
@@ -106,13 +109,13 @@ class StoryForgeJourneyTest {
     private fun releaseJson(): String = """
         [
           {
-            "tag_name": "v0.3.0",
-            "html_url": "$baseUrl/releases/v0.3.0",
-            "body": "Version 0.3.0 · build 3\n\nTest release notes for the journey.",
+            "tag_name": "v0.4.0",
+            "html_url": "$baseUrl/releases/v0.4.0",
+            "body": "Version 0.4.0 · build 4\n\nTest release notes for the journey.",
             "assets": [
               {
-                "name": "story-forge-0.3.0-debug.apk",
-                "browser_download_url": "$baseUrl/download/story-forge-0.3.0-debug.apk"
+                "name": "story-forge-0.4.0-debug.apk",
+                "browser_download_url": "$baseUrl/download/story-forge-0.4.0-debug.apk"
               }
             ]
           }
@@ -225,14 +228,28 @@ class StoryForgeJourneyTest {
         waitForText("Active provider: OpenAI-compatible", 15_000)
         waitForText("Writing with OpenAI-compatible", 15_000)
 
+        // 2a. What's new: the offline screen lists every version newest first, marks the
+        // current build's version, and goes back to 0.2.0 and 0.1.0.
+        composeRule.onNodeWithTag("settings_whats_new").performScrollTo().performClick()
+        waitForTag("whats_new_list")
+        waitForText("What's new")
+        waitForTagText("whats_new_version_0", "0.3.0")
+        waitForTagText("whats_new_version_0", "Current version")
+        scrollToTag("whats_new_list", "whats_new_version_1")
+        waitForTagText("whats_new_version_1", "0.2.0")
+        scrollToTag("whats_new_list", "whats_new_version_2")
+        waitForTagText("whats_new_version_2", "0.1.0")
+        composeRule.onNodeWithTag("back_button").performClick()
+        waitForTag("settings_whats_new")
+
         // 2b. App updates: installed version and build are shown, a manual check reads the
         // mock release list, shows the new version and notes, then downloads and verifies
         // the APK served by the mock server (the app's own debug APK).
         composeRule.onNodeWithTag("settings_installed_version").performScrollTo()
-        waitForTagText("settings_installed_version", "version 0.2.0")
-        waitForTagText("settings_installed_version", "build 2")
+        waitForTagText("settings_installed_version", "version 0.3.0")
+        waitForTagText("settings_installed_version", "build 3")
         composeRule.onNodeWithTag("settings_check_updates").performScrollTo().performClick()
-        waitForText("Version 0.3.0 (build 3) is available", 20_000)
+        waitForText("Version 0.4.0 (build 4) is available", 20_000)
         waitForText("Test release notes for the journey.", 10_000)
         composeRule.onNodeWithTag("settings_update_action").performScrollTo().performClick()
         waitForText("Update downloaded. Tap Install update to open the Android installer.", 30_000)
@@ -311,6 +328,104 @@ class StoryForgeJourneyTest {
         composeRule.onNodeWithTag("beat_chapter_2").performScrollTo().performClick()
         waitForTag("beat_chapter_chip_1")
 
+        composeRule.onNodeWithTag("back_button").performClick()
+
+        // 3d. Scene and sequel planner: add a plan for Chapter 1 with all six template parts.
+        waitForTag("overview_list")
+        scrollToTag("overview_list", "open_scene_sequel")
+        composeRule.onNodeWithTag("open_scene_sequel").performClick()
+        waitForTag("scene_sequel_list")
+        waitForTagText("scene_empty", "No scene and sequel plans yet")
+        composeRule.onNodeWithTag("scene_add").performScrollTo().performClick()
+        waitForTag("scene_goal_input")
+        composeRule.onNodeWithTag("scene_chapter_1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("scene_title_input").performScrollTo().performTextReplacement("The locked tower")
+        composeRule.onNodeWithTag("scene_goal_input").performScrollTo().performTextReplacement("Reach the bell rope")
+        composeRule.onNodeWithTag("scene_conflict_input").performScrollTo().performTextReplacement("The stairs crumble")
+        composeRule.onNodeWithTag("scene_setback_input").performScrollTo().performTextReplacement("The rope snaps")
+        composeRule.onNodeWithTag("sequel_reaction_input").performScrollTo().performTextReplacement("Mira freezes")
+        composeRule.onNodeWithTag("sequel_dilemma_input").performScrollTo().performTextReplacement("Climb without rope or retreat")
+        composeRule.onNodeWithTag("sequel_decision_input").performScrollTo().performTextReplacement("She searches for another way up")
+        composeRule.onNodeWithTag("scene_save").performClick()
+        waitForTag("scene_card_0")
+        waitForTagText("scene_card_0", "The locked tower")
+        waitForTagText("scene_card_0", "Reach the bell rope")
+        waitForTagText("scene_card_0", "She searches for another way up")
+        composeRule.onNodeWithTag("back_button").performClick()
+
+        // 3e. Try-fail cycles: one goal with two fails then a win (no warning), and one goal
+        // won on the first try (flagged as won too easily).
+        waitForTag("overview_list")
+        scrollToTag("overview_list", "open_try_fail")
+        composeRule.onNodeWithTag("open_try_fail").performClick()
+        waitForTag("tryfail_list")
+        waitForTagText("tryfail_empty", "Nothing found")
+        composeRule.onNodeWithTag("tryfail_add_goal").performClick()
+        waitForTag("tryfail_goal_input")
+        composeRule.onNodeWithTag("tryfail_goal_input").performTextReplacement("Find the silver key")
+        composeRule.onNodeWithTag("tryfail_goal_save").performClick()
+        waitForTag("tryfail_goal_0")
+        waitForTagText("tryfail_summary_0", "No tries yet")
+        composeRule.onNodeWithTag("tryfail_attempt_add_0").performClick()
+        waitForTag("attempt_text")
+        composeRule.onNodeWithTag("attempt_text").performTextReplacement("Ask the ferryman")
+        composeRule.onNodeWithTag("attempt_outcome_fail").performScrollTo().performClick()
+        composeRule.onNodeWithTag("attempt_chapter_1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("attempt_save").performClick()
+        waitForTag("tryfail_attempt_0_0")
+        scrollToTag("tryfail_list", "tryfail_attempt_add_0")
+        composeRule.onNodeWithTag("tryfail_attempt_add_0").performClick()
+        waitForTag("attempt_text")
+        composeRule.onNodeWithTag("attempt_text").performTextReplacement("Search the tower")
+        composeRule.onNodeWithTag("attempt_outcome_fail").performScrollTo().performClick()
+        composeRule.onNodeWithTag("attempt_save").performClick()
+        waitForTag("tryfail_attempt_0_1")
+        scrollToTag("tryfail_list", "tryfail_attempt_add_0")
+        composeRule.onNodeWithTag("tryfail_attempt_add_0").performClick()
+        waitForTag("attempt_text")
+        composeRule.onNodeWithTag("attempt_text").performTextReplacement("Trade the watch")
+        composeRule.onNodeWithTag("attempt_outcome_win").performScrollTo().performClick()
+        composeRule.onNodeWithTag("attempt_save").performClick()
+        waitForTag("tryfail_attempt_0_2")
+        waitForTagText("tryfail_summary_0", "2 fails before the win")
+        assertTrue(
+            "A goal with two fails before the win must not be flagged",
+            composeRule.onAllNodesWithTag("tryfail_too_easy_0").fetchSemanticsNodes().isEmpty()
+        )
+        scrollToTag("tryfail_list", "tryfail_add_goal")
+        composeRule.onNodeWithTag("tryfail_add_goal").performClick()
+        waitForTag("tryfail_goal_input")
+        composeRule.onNodeWithTag("tryfail_goal_input").performTextReplacement("Open the gate")
+        composeRule.onNodeWithTag("tryfail_goal_save").performClick()
+        scrollToTag("tryfail_list", "tryfail_goal_1")
+        waitForTag("tryfail_goal_1")
+        scrollToTag("tryfail_list", "tryfail_attempt_add_1")
+        composeRule.onNodeWithTag("tryfail_attempt_add_1").performClick()
+        waitForTag("attempt_text")
+        composeRule.onNodeWithTag("attempt_text").performTextReplacement("Push the gate")
+        composeRule.onNodeWithTag("attempt_outcome_win").performScrollTo().performClick()
+        composeRule.onNodeWithTag("attempt_save").performClick()
+        waitForTag("tryfail_attempt_1_0")
+        waitForTag("tryfail_too_easy_1")
+        waitForTagText("tryfail_too_easy_1", "Won too easily")
+        waitForTagText("tryfail_summary_1", "0 fails before the win")
+        composeRule.onNodeWithTag("back_button").performClick()
+
+        // 3f. Promise and payoff register: add an unpaid promise set up in Chapter 1.
+        waitForTag("overview_list")
+        scrollToTag("overview_list", "open_promises")
+        composeRule.onNodeWithTag("open_promises").performClick()
+        waitForTag("promises_list")
+        waitForTagText("promise_empty", "Nothing found")
+        composeRule.onNodeWithTag("promise_add").performClick()
+        waitForTag("promise_text")
+        composeRule.onNodeWithTag("promise_text").performTextReplacement("I will find the silver key.")
+        composeRule.onNodeWithTag("promise_setup_1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("promise_payoff_none").performScrollTo().performClick()
+        composeRule.onNodeWithTag("promise_save").performClick()
+        waitForTag("promise_card_0")
+        waitForTagText("promise_card_0", "Set up in Chapter 1")
+        waitForTagText("promise_card_0", "Not tied to a payoff chapter yet")
         composeRule.onNodeWithTag("back_button").performClick()
 
         // 4. Chapters tab shows the beat mapped to Chapter 2. Open Chapter 1; blank purpose
@@ -398,6 +513,31 @@ class StoryForgeJourneyTest {
         scrollToTag("continuity_list", "continuity_promise_0")
         waitForTagText("continuity_promise_0", "I will find the silver key.")
         waitForTagText("continuity_promise_0", "No later chapter repeats enough of its key words")
+        scrollToTag("continuity_list", "continuity_registered_summary")
+        waitForTagText("continuity_registered_summary", "1 registered promise(s) are not tied to a payoff chapter yet")
+        scrollToTag("continuity_list", "continuity_registered_promise_0")
+        waitForTagText("continuity_registered_promise_0", "No payoff chapter is tied yet")
+        composeRule.onNodeWithTag("back_button").performClick()
+
+        // 10b2. Tie the registered promise to Chapter 2 in the promise register. The continuity
+        // check then says every registered promise is tied.
+        waitForTag("overview_list")
+        scrollToTag("overview_list", "open_promises")
+        composeRule.onNodeWithTag("open_promises").performClick()
+        waitForTag("promises_list")
+        scrollToTag("promises_list", "promise_edit_0")
+        composeRule.onNodeWithTag("promise_edit_0").performClick()
+        waitForTag("promise_payoff_2")
+        composeRule.onNodeWithTag("promise_payoff_2").performScrollTo().performClick()
+        composeRule.onNodeWithTag("promise_save").performClick()
+        waitForTagText("promise_card_0", "Paid off in Chapter 2")
+        composeRule.onNodeWithTag("back_button").performClick()
+        waitForTag("overview_list")
+        scrollToTag("overview_list", "open_continuity_check")
+        composeRule.onNodeWithTag("open_continuity_check").performClick()
+        waitForTag("continuity_list")
+        scrollToTag("continuity_list", "continuity_registered_empty")
+        waitForTagText("continuity_registered_empty", "Nothing found. All 1 registered promise(s) are tied to a payoff chapter.")
         composeRule.onNodeWithTag("back_button").performClick()
 
         // 10c. Chapter 2 has a blank purpose but is mapped to the beat Custom Hook, so its
@@ -427,6 +567,16 @@ class StoryForgeJourneyTest {
         waitForTag("version_item_1")
         waitForTag("version_item_4")
         composeRule.onNodeWithText("Close").performClick()
+
+        // 12. The chapter generation prompt sent to the provider included the craft tools.
+        val generateBody = providerBodies.firstOrNull { it.contains("Write chapter 1 from the start") }
+        assertTrue("Expected a chapter 1 generation request", generateBody != null)
+        assertTrue("Scene and sequel plan missing from prompt", generateBody!!.contains("[SCENE AND SEQUEL PLAN FOR THIS CHAPTER]"))
+        assertTrue(generateBody.contains("Reach the bell rope"))
+        assertTrue(generateBody.contains("[TRY-FAIL CYCLES]"))
+        assertTrue(generateBody.contains("Find the silver key"))
+        assertTrue(generateBody.contains("[PROMISE AND PAYOFF REGISTER]"))
+        assertTrue(generateBody.contains("I will find the silver key."))
 
         // Only the connection test and two streaming calls should have reached the provider.
         assertTrue("Expected 3 provider requests, got ${requestCount.get()}", requestCount.get() == 3)

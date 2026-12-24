@@ -211,6 +211,125 @@ data class Beat(
     val isSkipped: Boolean = false
 )
 
+@Entity(
+    tableName = "scene_plans",
+    foreignKeys = [
+        ForeignKey(
+            entity = Story::class,
+            parentColumns = ["id"],
+            childColumns = ["storyId"],
+            onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = Chapter::class,
+            parentColumns = ["id"],
+            childColumns = ["chapterId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("storyId"), Index("chapterId")]
+)
+data class ScenePlan(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val storyId: Long,
+    val chapterId: Long,
+    val position: Int = 0,
+    val title: String = "",
+    val sceneGoal: String = "",
+    val sceneConflict: String = "",
+    val sceneSetback: String = "",
+    val sequelReaction: String = "",
+    val sequelDilemma: String = "",
+    val sequelDecision: String = ""
+)
+
+@Entity(
+    tableName = "try_fail_goals",
+    foreignKeys = [
+        ForeignKey(
+            entity = Story::class,
+            parentColumns = ["id"],
+            childColumns = ["storyId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("storyId")]
+)
+data class TryFailGoal(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val storyId: Long,
+    val title: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "try_fail_attempts",
+    foreignKeys = [
+        ForeignKey(
+            entity = TryFailGoal::class,
+            parentColumns = ["id"],
+            childColumns = ["goalId"],
+            onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = Story::class,
+            parentColumns = ["id"],
+            childColumns = ["storyId"],
+            onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = Chapter::class,
+            parentColumns = ["id"],
+            childColumns = ["chapterId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [Index("goalId"), Index("storyId"), Index("chapterId")]
+)
+data class TryFailAttempt(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val goalId: Long,
+    val storyId: Long,
+    val position: Int = 0,
+    val chapterId: Long? = null,
+    val attempt: String,
+    val outcome: String = TryFailOutcomes.FAIL,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "story_promises",
+    foreignKeys = [
+        ForeignKey(
+            entity = Story::class,
+            parentColumns = ["id"],
+            childColumns = ["storyId"],
+            onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = Chapter::class,
+            parentColumns = ["id"],
+            childColumns = ["setupChapterId"],
+            onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = Chapter::class,
+            parentColumns = ["id"],
+            childColumns = ["payoffChapterId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [Index("storyId"), Index("setupChapterId"), Index("payoffChapterId")]
+)
+data class StoryPromise(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val storyId: Long,
+    val text: String,
+    val setupChapterId: Long,
+    val payoffChapterId: Long? = null,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 data class StoryDetail(
     val story: Story,
     val characters: List<CharacterEntity> = emptyList(),
@@ -218,7 +337,11 @@ data class StoryDetail(
     val subArcs: List<SubArc> = emptyList(),
     val chapters: List<Chapter> = emptyList(),
     val continuity: List<ContinuityEntry> = emptyList(),
-    val beats: List<Beat> = emptyList()
+    val beats: List<Beat> = emptyList(),
+    val scenePlans: List<ScenePlan> = emptyList(),
+    val tryFailGoals: List<TryFailGoal> = emptyList(),
+    val tryFailAttempts: List<TryFailAttempt> = emptyList(),
+    val promises: List<StoryPromise> = emptyList()
 )
 
 object VersionKind {
@@ -233,6 +356,13 @@ object VersionKind {
 
 object ContinuityKinds {
     val ALL = listOf("Fact", "Name", "Object", "Promise")
+}
+
+object TryFailOutcomes {
+    const val FAIL = "Fail"
+    const val PARTIAL = "Partial"
+    const val WIN = "Win"
+    val ALL = listOf(FAIL, PARTIAL, WIN)
 }
 
 object StoryChoices {
