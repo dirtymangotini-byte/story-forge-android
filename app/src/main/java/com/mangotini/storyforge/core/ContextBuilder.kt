@@ -1,5 +1,6 @@
 package com.mangotini.storyforge.core
 
+import com.mangotini.storyforge.data.Beat
 import com.mangotini.storyforge.data.Chapter
 import com.mangotini.storyforge.data.CharacterEntity
 import com.mangotini.storyforge.data.ContinuityEntry
@@ -57,6 +58,7 @@ data class ChapterPackRequest(
     val characters: List<CharacterEntity> = emptyList(),
     val places: List<PlaceEntity> = emptyList(),
     val continuity: List<ContinuityEntry> = emptyList(),
+    val beats: List<Beat> = emptyList(),
     val previousChapter: Chapter? = null,
     val previousEndingText: String = "",
     val currentDraft: String = "",
@@ -147,6 +149,8 @@ object ContextBuilder {
             append("Chapter ${chapter.number}")
             if (chapterTitle.isNotEmpty()) append(": $chapterTitle")
         }
+        val purposeStatus = ChapterPurposeCheck.evaluate(chapter, request.beats)
+        val mappedBeats = BeatSheetOps.mappedToChapter(request.beats, chapter.number).filter { !it.isSkipped }
         val targetText = buildString {
             appendLine("Story: ${story.title.trim().ifBlank { "(untitled)" }}")
             appendLine(chapterHeading)
@@ -154,7 +158,20 @@ object ContextBuilder {
             appendLine("POV: ${chapter.pov.trim().ifBlank { story.pov.trim().ifBlank { "not set" } }}")
             appendLine("Place: ${chapter.place.trim().ifBlank { "not set" }}")
             appendLine("On-page cast: ${chapter.cast.trim().ifBlank { "not set" }}")
-            appendLine("Purpose (must happen): ${chapter.purpose.trim().ifBlank { "(not set)" }}")
+            if (purposeStatus.fromBeat) {
+                appendLine(
+                    "Purpose (must happen, from beat sheet beat \"${purposeStatus.beatTitle}\"): ${purposeStatus.effectivePurpose}"
+                )
+            } else {
+                appendLine("Purpose (must happen): ${purposeStatus.effectivePurpose.ifBlank { "(not set)" }}")
+            }
+            if (mappedBeats.isNotEmpty()) {
+                appendLine(
+                    "Beat sheet beats for this chapter: " + mappedBeats.joinToString("; ") { beat ->
+                        "\"${beat.title.trim().ifBlank { "Untitled beat" }}\" — ${beat.purpose.trim().ifBlank { "(no purpose written)" }}"
+                    }
+                )
+            }
             appendLine("Beats / scenes: ${chapter.beats.trim().ifBlank { "(not set)" }}")
             val subArcTitles = linkedSubArcs.joinToString(", ") { it.title.trim().ifBlank { "(untitled sub-arc)" } }
             append("Sub-arcs advancing: ${subArcTitles.ifBlank { "(none selected)" }}")

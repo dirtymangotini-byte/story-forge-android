@@ -1,6 +1,8 @@
 package com.mangotini.storyforge.data
 
 import androidx.room.withTransaction
+import com.mangotini.storyforge.core.BeatSheetOps
+import com.mangotini.storyforge.core.StructureTemplates
 import com.mangotini.storyforge.core.TextUtils
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -30,8 +32,12 @@ class StoryRepository(private val db: StoryDatabase) {
                 )
             }
         }
-        return combine(base, db.continuityDao().observe(storyId)) { detail, continuity ->
-            detail?.copy(continuity = continuity)
+        return combine(
+            base,
+            db.continuityDao().observe(storyId),
+            db.beatDao().observe(storyId)
+        ) { detail, continuity, beats ->
+            detail?.copy(continuity = continuity, beats = beats)
         }
     }
 
@@ -43,7 +49,8 @@ class StoryRepository(private val db: StoryDatabase) {
             places = db.placeDao().getForStory(storyId),
             subArcs = db.subArcDao().getForStory(storyId),
             chapters = db.chapterDao().getByStory(storyId),
-            continuity = db.continuityDao().getForStory(storyId)
+            continuity = db.continuityDao().getForStory(storyId),
+            beats = db.beatDao().getForStory(storyId)
         )
     }
 
@@ -71,16 +78,50 @@ class StoryRepository(private val db: StoryDatabase) {
                     )
                 )
             }
+            StructureTemplates.byKey(story.structure)?.let { template ->
+                if (template.beats.isNotEmpty()) {
+                    db.beatDao().insertAll(
+                        template.beats.mapIndexed { position, seed ->
+                            Beat(
+                                storyId = id,
+                                position = position,
+                                title = seed.title,
+                                purpose = seed.purpose
+                            )
+                        }
+                    )
+                }
+            }
             id
         }
     }
 
     suspend fun updateStory(story: Story) {
-        db.storyDao().update(
-            story.copy(
-                title = story.title.trim().ifBlank { "Untitled story" },
-                updatedAt = System.currentTimeMillis()
+        val previous = db.storyDao().get(story.id)
+        db.withTransaction {
+            db.storyDao().update(
+                story.copy(
+                    title = story.title.trim().ifBlank { "Untitled story" },
+                    updatedAt = System.currentTimeMillis()
+                )
             )
+            // Changing the structure in Edit details loads that structure's beat sheet template.
+            if (previous != null && previous.structure != story.structure) {
+                val template = StructureTemplates.byKey(story.structure)
+                if (template != null) {
+                    db.beatDao().deleteForStory(story.id)
+                    insertTemplateBeats(story.id, template.beats)
+                }
+            }
+        }
+    }
+
+    private suspend fun insertTemplateBeats(storyId: Long, seeds: List<com.mangotini.storyforge.core.BeatSeed>) {
+        if (seeds.isEmpty()) return
+        db.beatDao().insertAll(
+            seeds.mapIndexed { position, seed ->
+                Beat(storyId = storyId, position = position, title = seed.title, purpose = seed.purpose)
+            }
         )
     }
 
@@ -121,6 +162,52 @@ class StoryRepository(private val db: StoryDatabase) {
 
     suspend fun deleteContinuity(item: ContinuityEntry) = db.continuityDao().delete(item)
 
+    // ---- Beat sheet ----
+
+    /** Replaces the story's beats with a built-in template and stores the chosen template on the story. */
+    suspend fun applyBeatTemplate(storyId: Long, templateKey: String) {
+        val template = StructureTemplates.byKey(templateKey) ?: return
+        db.withTransaction {
+            val story = db.storyDao().get(storyId) ?: return@withTransaction
+            db.beatDao().deleteForStory(storyId)
+            insertTemplateBeats(storyId, template.beats)
+            db.storyDao().update(
+                story.copy(structure = template.key, updatedAt = System.currentTimeMillis())
+            )
+        }
+    }
+
+    suspend fun addBeat(storyId: Long, title: String, purpose: String): Long {
+        val nextPosition = (db.beatDao().getForStory(storyId).maxOfOrNull { it.position } ?: -1) + 1
+        return db.beatDao().insert(
+            Beat(
+                storyId = storyId,
+                position = nextPosition,
+                title = title.trim(),
+                purpose = purpose.trim()
+            )
+        )
+    }
+
+    suspend fun saveBeat(beat: Beat) {
+        if (beat.id == 0L) {
+            db.beatDao().insert(beat)
+        } else {
+            db.beatDao().update(beat)
+        }
+    }
+
+    suspend fun deleteBeat(id: Long) = db.beatDao().delete(id)
+
+    suspend fun moveBeat(storyId: Long, beatId: Long, delta: Int) {
+        db.withTransaction {
+            val beats = db.beatDao().getForStory(storyId)
+            BeatSheetOps.move(beats, beatId, delta).forEach { beat ->
+                db.beatDao().update(beat)
+            }
+        }
+    }
+
     // ---- Chapters ----
 
     suspend fun addChapter(storyId: Long): Long {
@@ -156,6 +243,9 @@ class StoryRepository(private val db: StoryDatabase) {
         db.withTransaction {
             val chapter = db.chapterDao().get(chapterId) ?: return@withTransaction
             db.chapterDao().delete(chapterId)
+            // Beats mapped to the deleted chapter become unmapped; higher mappings move down one.
+            db.beatDao().clearChapter(chapter.storyId, chapter.number)
+            db.beatDao().shiftChaptersDown(chapter.storyId, chapter.number)
             val remaining = db.chapterDao().getByStory(chapter.storyId)
             remaining.forEachIndexed { index, item ->
                 val wanted = index + 1

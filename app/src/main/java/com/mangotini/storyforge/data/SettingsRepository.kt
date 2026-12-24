@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.mangotini.storyforge.ai.AiException
@@ -24,6 +25,12 @@ import kotlinx.coroutines.flow.map
 import java.io.IOException
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "story_forge_settings")
+
+/** Saved state of the in-app updater: last check day and the dismissed version and build. */
+data class UpdatePreferences(
+    val lastCheckDay: Long?,
+    val dismissedKey: String?
+)
 
 class SettingsRepository(
     private val context: Context,
@@ -80,6 +87,31 @@ class SettingsRepository(
     suspend fun clearApiKey(type: ProviderType) {
         context.settingsDataStore.edit { prefs ->
             prefs.remove(secretKey(type))
+        }
+    }
+
+    /** State of the updater: the last day a check ran and the version the user dismissed. */
+    suspend fun readUpdatePreferences(): UpdatePreferences {
+        val prefs = context.settingsDataStore.data
+            .catch { error ->
+                if (error is IOException) emit(emptyPreferences()) else throw error
+            }
+            .first()
+        return UpdatePreferences(
+            lastCheckDay = prefs[UPDATE_LAST_CHECK_DAY],
+            dismissedKey = prefs[UPDATE_DISMISSED_KEY]
+        )
+    }
+
+    suspend fun setUpdateLastCheckDay(day: Long) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[UPDATE_LAST_CHECK_DAY] = day
+        }
+    }
+
+    suspend fun setDismissedUpdateKey(key: String?) {
+        context.settingsDataStore.edit { prefs ->
+            if (key == null) prefs.remove(UPDATE_DISMISSED_KEY) else prefs[UPDATE_DISMISSED_KEY] = key
         }
     }
 
@@ -161,6 +193,8 @@ class SettingsRepository(
 
     private companion object {
         val ACTIVE_PROVIDER = stringPreferencesKey("active_provider")
+        val UPDATE_LAST_CHECK_DAY = longPreferencesKey("update_last_check_day")
+        val UPDATE_DISMISSED_KEY = stringPreferencesKey("update_dismissed_key")
 
         fun baseUrlKey(type: ProviderType) = stringPreferencesKey("base_url_${type.name}")
         fun modelKey(type: ProviderType) = stringPreferencesKey("model_${type.name}")

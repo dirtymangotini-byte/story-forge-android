@@ -79,12 +79,15 @@ import com.mangotini.storyforge.ai.StreamChunk
 import com.mangotini.storyforge.ai.TargetProposal
 import com.mangotini.storyforge.ai.activeProviderState
 import com.mangotini.storyforge.ai.ActiveProviderState
+import com.mangotini.storyforge.core.BeatSheetOps
 import com.mangotini.storyforge.core.ChapterAction
 import com.mangotini.storyforge.core.ChapterPackRequest
+import com.mangotini.storyforge.core.ChapterPurposeCheck
 import com.mangotini.storyforge.core.ContextBuilder
 import com.mangotini.storyforge.core.MarkdownExporter
 import com.mangotini.storyforge.core.PackOutcome
 import com.mangotini.storyforge.core.TextUtils
+import com.mangotini.storyforge.data.Beat
 import com.mangotini.storyforge.data.Chapter
 import com.mangotini.storyforge.data.ChapterVersion
 import com.mangotini.storyforge.data.CharacterEntity
@@ -120,6 +123,7 @@ data class ChapterUiState(
     val characters: List<CharacterEntity> = emptyList(),
     val places: List<PlaceEntity> = emptyList(),
     val continuity: List<ContinuityEntry> = emptyList(),
+    val beats: List<Beat> = emptyList(),
     val editorValue: TextFieldValue = TextFieldValue(""),
     val versions: List<ChapterVersion> = emptyList(),
     val isGenerating: Boolean = false,
@@ -196,6 +200,7 @@ class ChapterViewModel(
                         characters = detail.characters,
                         places = detail.places,
                         continuity = detail.continuity,
+                        beats = detail.beats,
                         versions = versions,
                         editorValue = editorValue
                     )
@@ -555,9 +560,10 @@ class ChapterViewModel(
                     _state.update { it.copy(error = UiError("This chapter is no longer available.")) }
                     return@launch
                 }
-                if (chapter.purpose.isBlank()) {
+                val purposeStatus = ChapterPurposeCheck.evaluate(chapter, snapshot.beats)
+                if (!purposeStatus.ready) {
                     _state.update {
-                        it.copy(error = UiError("Generation is blocked: add a chapter purpose first. Tap Edit target to set one."))
+                        it.copy(error = UiError(purposeStatus.warning + " Tap Edit target to set one, or map a beat to this chapter."))
                     }
                     return@launch
                 }
@@ -619,6 +625,7 @@ class ChapterViewModel(
                         characters = snapshot.characters,
                         places = snapshot.places,
                         continuity = snapshot.continuity,
+                        beats = snapshot.beats,
                         previousChapter = previousChapter,
                         previousEndingText = previousText,
                         currentDraft = originalDraft,
@@ -952,7 +959,9 @@ fun ChapterScreen(
                 val targetWords = if (chapter.targetWords > 0) chapter.targetWords else story.wordsPerChapter
                 val wordCount = remember(editorText) { TextUtils.countWords(editorText) }
                 val hasText = editorText.isNotBlank()
-                val purposeSet = chapter.purpose.isNotBlank()
+                val purposeStatus = ChapterPurposeCheck.evaluate(chapter, state.beats)
+                val purposeSet = purposeStatus.ready
+                val mappedBeats = BeatSheetOps.mappedToChapter(state.beats, chapter.number)
                 val selection = state.editorValue.selection
                 val hasSelection = !selection.collapsed &&
                     selection.min >= 0 &&
@@ -1017,18 +1026,39 @@ fun ChapterScreen(
                             )
                             if (!purposeSet) {
                                 Text(
-                                    "Generation is blocked: add a chapter purpose first.",
+                                    purposeStatus.warning,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.testTag("chapter_purpose_warning")
                                 )
                             } else {
                                 Text(
-                                    "Purpose: ${chapter.purpose.trim()}",
+                                    if (purposeStatus.fromBeat) {
+                                        "Purpose (from beat \"${purposeStatus.beatTitle}\"): ${purposeStatus.effectivePurpose}"
+                                    } else {
+                                        "Purpose: ${purposeStatus.effectivePurpose}"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = if (purposeStatus.fromBeat) {
+                                        Modifier.testTag("chapter_purpose_from_beat")
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                            }
+                            if (mappedBeats.isNotEmpty()) {
+                                Text(
+                                    "Beat: " + mappedBeats.joinToString("; ") { beat ->
+                                        beat.title.trim().ifBlank { "Untitled beat" } + if (beat.isSkipped) " (skipped)" else ""
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary,
                                     maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("chapter_beat_info")
                                 )
                             }
                         }
@@ -1086,7 +1116,7 @@ fun ChapterScreen(
                         placeholder = {
                             Text(
                                 if (!purposeSet) {
-                                    "Set a purpose in Edit target, or write here by hand."
+                                    "Set a purpose in Edit target, map a beat to this chapter, or write here by hand."
                                 } else {
                                     "Write here, or tap ${if (hasText) "Continue or Regenerate" else "Generate chapter"}."
                                 }
@@ -1202,6 +1232,7 @@ fun ChapterScreen(
                         chapter = chapter,
                         subArcs = state.subArcs,
                         defaultWords = story.wordsPerChapter,
+                        beats = state.beats,
                         onDismiss = { showTargetDialog = false },
                         onSave = {
                             viewModel.updateTarget(it)

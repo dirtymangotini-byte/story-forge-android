@@ -189,13 +189,36 @@ data class ContinuityEntry(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+@Entity(
+    tableName = "story_beats",
+    foreignKeys = [
+        ForeignKey(
+            entity = Story::class,
+            parentColumns = ["id"],
+            childColumns = ["storyId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("storyId")]
+)
+data class Beat(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val storyId: Long,
+    val position: Int = 0,
+    val title: String,
+    val purpose: String = "",
+    val chapterNumber: Int? = null,
+    val isSkipped: Boolean = false
+)
+
 data class StoryDetail(
     val story: Story,
     val characters: List<CharacterEntity> = emptyList(),
     val places: List<PlaceEntity> = emptyList(),
     val subArcs: List<SubArc> = emptyList(),
     val chapters: List<Chapter> = emptyList(),
-    val continuity: List<ContinuityEntry> = emptyList()
+    val continuity: List<ContinuityEntry> = emptyList(),
+    val beats: List<Beat> = emptyList()
 )
 
 object VersionKind {

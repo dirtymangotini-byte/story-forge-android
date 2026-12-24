@@ -1,5 +1,6 @@
 package com.mangotini.storyforge.core
 
+import com.mangotini.storyforge.data.Beat
 import com.mangotini.storyforge.data.Chapter
 import com.mangotini.storyforge.data.CharacterEntity
 import com.mangotini.storyforge.data.ContinuityEntry
@@ -260,6 +261,35 @@ class ContextBuilderTest {
         assertFalse(pack.userPrompt.contains("[SUB-ARCS ADVANCING]"))
         assertTrue(pack.userPrompt.contains("Sub-arcs advancing: (none selected)"))
         assertEquals(1, Regex("The tower door is locked\\.").findAll(pack.userPrompt).count())
+    }
+
+    @Test
+    fun mappedBeatPurposeIsUsedWhenChapterPurposeIsBlank() {
+        val beats = listOf(
+            Beat(
+                id = 1,
+                storyId = 1,
+                position = 0,
+                title = "Midpoint",
+                purpose = "A reversal changes what Mira wants.",
+                chapterNumber = 2
+            )
+        )
+        val req = request(chapter = chapter(purpose = "")).copy(beats = beats)
+        val pack = success(req)
+        assertTrue(
+            "Mapped beat purpose should be the chapter purpose",
+            pack.userPrompt.contains("Purpose (must happen, from beat sheet beat \"Midpoint\"): A reversal changes what Mira wants.")
+        )
+        assertTrue(
+            pack.userPrompt.contains("Beat sheet beats for this chapter: \"Midpoint\" — A reversal changes what Mira wants.")
+        )
+
+        // A skipped beat is ignored by the purpose check and is not sent to the model.
+        val skippedReq = request(chapter = chapter(purpose = "")).copy(beats = beats.map { it.copy(isSkipped = true) })
+        val skipped = success(skippedReq)
+        assertTrue(skipped.userPrompt.contains("Purpose (must happen): (not set)"))
+        assertFalse(skipped.userPrompt.contains("A reversal changes what Mira wants."))
     }
 
     @Test

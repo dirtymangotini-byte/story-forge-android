@@ -10,6 +10,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -174,6 +176,39 @@ interface ContinuityDao {
     suspend fun delete(entry: ContinuityEntry)
 }
 
+@Dao
+interface BeatDao {
+    @Query("SELECT * FROM story_beats WHERE storyId = :storyId ORDER BY position ASC, id ASC")
+    fun observe(storyId: Long): Flow<List<Beat>>
+
+    @Query("SELECT * FROM story_beats WHERE storyId = :storyId ORDER BY position ASC, id ASC")
+    suspend fun getForStory(storyId: Long): List<Beat>
+
+    @Query("SELECT * FROM story_beats WHERE id = :id")
+    suspend fun get(id: Long): Beat?
+
+    @Insert
+    suspend fun insert(beat: Beat): Long
+
+    @Insert
+    suspend fun insertAll(beats: List<Beat>)
+
+    @Update
+    suspend fun update(beat: Beat)
+
+    @Query("DELETE FROM story_beats WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM story_beats WHERE storyId = :storyId")
+    suspend fun deleteForStory(storyId: Long)
+
+    @Query("UPDATE story_beats SET chapterNumber = NULL WHERE storyId = :storyId AND chapterNumber = :number")
+    suspend fun clearChapter(storyId: Long, number: Int)
+
+    @Query("UPDATE story_beats SET chapterNumber = chapterNumber - 1 WHERE storyId = :storyId AND chapterNumber > :number")
+    suspend fun shiftChaptersDown(storyId: Long, number: Int)
+}
+
 @Database(
     entities = [
         Story::class,
@@ -183,9 +218,10 @@ interface ContinuityDao {
         Chapter::class,
         ChapterDraft::class,
         ChapterVersion::class,
-        ContinuityEntry::class
+        ContinuityEntry::class,
+        Beat::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class StoryDatabase : RoomDatabase() {
@@ -197,10 +233,32 @@ abstract class StoryDatabase : RoomDatabase() {
     abstract fun chapterDraftDao(): ChapterDraftDao
     abstract fun chapterVersionDao(): ChapterVersionDao
     abstract fun continuityDao(): ContinuityDao
+    abstract fun beatDao(): BeatDao
 
     companion object {
+        /** Adds the story_beats table. Existing stories keep every row; they start with no beats. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `story_beats` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`storyId` INTEGER NOT NULL, " +
+                        "`position` INTEGER NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`purpose` TEXT NOT NULL, " +
+                        "`chapterNumber` INTEGER, " +
+                        "`isSkipped` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`storyId`) REFERENCES `stories`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_story_beats_storyId` ON `story_beats` (`storyId`)"
+                )
+            }
+        }
+
         fun create(context: Context): StoryDatabase =
             Room.databaseBuilder(context.applicationContext, StoryDatabase::class.java, "story-forge.db")
+                .addMigrations(MIGRATION_1_2)
                 .build()
     }
 }
