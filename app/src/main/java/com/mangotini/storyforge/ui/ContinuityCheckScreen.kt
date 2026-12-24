@@ -134,8 +134,8 @@ fun ContinuityCheckScreen(
                 item {
                     NoticeCard(
                         "This check uses only your own text: your story bible, rolling summary, beat sheet, " +
-                            "arc goals, chapter purposes, and chapter drafts or versions. It compares words and simple " +
-                            "patterns and never writes or invents anything. Read each flag yourself.",
+                            "arc goals, chapter purposes, registered promises, and chapter drafts or versions. It compares " +
+                            "words and simple patterns and never writes or invents anything. Read each flag yourself.",
                         NoticeTone.INFO,
                         Modifier.testTag("continuity_intro")
                     )
@@ -273,6 +273,53 @@ fun ContinuityCheckScreen(
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.testTag("continuity_section_promises")
                     )
+                }
+                val registered = report.registeredPromises
+                val unpaidRegistered = registered.filter { !it.paidOff }
+                if (registered.isNotEmpty()) {
+                    if (unpaidRegistered.isNotEmpty()) {
+                        item {
+                            Text(
+                                "${unpaidRegistered.size} registered promise(s) are not tied to a payoff chapter yet.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("continuity_registered_summary")
+                            )
+                        }
+                        itemsIndexed(unpaidRegistered) { index, promise ->
+                            SectionCard(
+                                modifier = Modifier
+                                    .testTag("continuity_registered_promise_$index")
+                                    .semantics(mergeDescendants = true) {}
+                            ) {
+                                Text(
+                                    "Chapter ${promise.setupChapter}: “${promise.text}”",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(
+                                    promise.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    } else {
+                        item {
+                            Text(
+                                "Nothing found. All ${registered.size} registered promise(s) are tied to a payoff chapter.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("continuity_registered_empty")
+                            )
+                        }
+                    }
+                    item {
+                        Text(
+                            "Promise sentences in chapter text",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.testTag("continuity_section_sentences")
+                        )
+                    }
                 }
                 when {
                     report.chaptersWithText == 0 -> item {

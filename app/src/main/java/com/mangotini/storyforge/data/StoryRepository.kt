@@ -11,6 +11,14 @@ class StoryRepository(private val db: StoryDatabase) {
 
     fun observeStories(): Flow<List<Story>> = db.storyDao().observeAll()
 
+    private data class WritingExtras(
+        val continuity: List<ContinuityEntry>,
+        val beats: List<Beat>,
+        val scenePlans: List<ScenePlan>,
+        val tryFailGoals: List<TryFailGoal>,
+        val tryFailAttempts: List<TryFailAttempt>
+    )
+
     fun observeStoryDetail(storyId: Long): Flow<StoryDetail?> {
         val base = combine(
             db.storyDao().observe(storyId),
@@ -32,12 +40,28 @@ class StoryRepository(private val db: StoryDatabase) {
                 )
             }
         }
+        val extras = combine(
+            db.continuityDao().observe(storyId),
+            db.beatDao().observe(storyId),
+            db.scenePlanDao().observe(storyId),
+            db.tryFailDao().observeGoals(storyId),
+            db.tryFailDao().observeAttempts(storyId)
+        ) { continuity, beats, scenePlans, goals, attempts ->
+            WritingExtras(continuity, beats, scenePlans, goals, attempts)
+        }
         return combine(
             base,
-            db.continuityDao().observe(storyId),
-            db.beatDao().observe(storyId)
-        ) { detail, continuity, beats ->
-            detail?.copy(continuity = continuity, beats = beats)
+            extras,
+            db.promiseDao().observe(storyId)
+        ) { detail, writing, promises ->
+            detail?.copy(
+                continuity = writing.continuity,
+                beats = writing.beats,
+                scenePlans = writing.scenePlans,
+                tryFailGoals = writing.tryFailGoals,
+                tryFailAttempts = writing.tryFailAttempts,
+                promises = promises
+            )
         }
     }
 
@@ -50,7 +74,11 @@ class StoryRepository(private val db: StoryDatabase) {
             subArcs = db.subArcDao().getForStory(storyId),
             chapters = db.chapterDao().getByStory(storyId),
             continuity = db.continuityDao().getForStory(storyId),
-            beats = db.beatDao().getForStory(storyId)
+            beats = db.beatDao().getForStory(storyId),
+            scenePlans = db.scenePlanDao().getForStory(storyId),
+            tryFailGoals = db.tryFailDao().getGoalsForStory(storyId),
+            tryFailAttempts = db.tryFailDao().getAttemptsForStory(storyId),
+            promises = db.promiseDao().getForStory(storyId)
         )
     }
 
@@ -207,6 +235,46 @@ class StoryRepository(private val db: StoryDatabase) {
             }
         }
     }
+
+    // ---- Scene and sequel plans ----
+
+    suspend fun saveScenePlan(plan: ScenePlan) {
+        if (plan.id == 0L) {
+            val nextPosition = (db.scenePlanDao().getForStory(plan.storyId).maxOfOrNull { it.position } ?: -1) + 1
+            db.scenePlanDao().insert(plan.copy(position = nextPosition))
+        } else {
+            db.scenePlanDao().update(plan)
+        }
+    }
+
+    suspend fun deleteScenePlan(id: Long) = db.scenePlanDao().delete(id)
+
+    // ---- Try-fail cycles ----
+
+    suspend fun saveTryFailGoal(goal: TryFailGoal) {
+        if (goal.id == 0L) db.tryFailDao().insertGoal(goal) else db.tryFailDao().updateGoal(goal)
+    }
+
+    suspend fun deleteTryFailGoal(id: Long) = db.tryFailDao().deleteGoal(id)
+
+    suspend fun saveTryFailAttempt(attempt: TryFailAttempt) {
+        if (attempt.id == 0L) {
+            val nextPosition = (db.tryFailDao().maxAttemptPosition(attempt.goalId) ?: -1) + 1
+            db.tryFailDao().insertAttempt(attempt.copy(position = nextPosition))
+        } else {
+            db.tryFailDao().updateAttempt(attempt)
+        }
+    }
+
+    suspend fun deleteTryFailAttempt(id: Long) = db.tryFailDao().deleteAttempt(id)
+
+    // ---- Promise and payoff register ----
+
+    suspend fun savePromise(item: StoryPromise) {
+        if (item.id == 0L) db.promiseDao().insert(item) else db.promiseDao().update(item)
+    }
+
+    suspend fun deletePromise(item: StoryPromise) = db.promiseDao().delete(item)
 
     // ---- Chapters ----
 

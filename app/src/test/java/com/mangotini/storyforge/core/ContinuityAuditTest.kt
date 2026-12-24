@@ -5,9 +5,11 @@ import com.mangotini.storyforge.data.Chapter
 import com.mangotini.storyforge.data.ContinuityEntry
 import com.mangotini.storyforge.data.Story
 import com.mangotini.storyforge.data.StoryDetail
+import com.mangotini.storyforge.data.StoryPromise
 import com.mangotini.storyforge.data.SubArc
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -41,13 +43,15 @@ class ContinuityAuditTest {
         chapters: List<Chapter> = listOf(chapter(1), chapter(2)),
         continuity: List<ContinuityEntry> = emptyList(),
         subArcs: List<SubArc> = emptyList(),
-        beats: List<Beat> = emptyList()
+        beats: List<Beat> = emptyList(),
+        promises: List<StoryPromise> = emptyList()
     ) = StoryDetail(
         story = story,
         chapters = chapters,
         continuity = continuity,
         subArcs = subArcs,
-        beats = beats
+        beats = beats,
+        promises = promises
     )
 
     private fun beat(id: Long, position: Int, title: String, chapterNumber: Int?, purpose: String = "purpose $id", skipped: Boolean = false) =
@@ -226,6 +230,68 @@ class ContinuityAuditTest {
         assertTrue(ContinuityAudit.looksLikePromise("One day she would see the sea."))
         assertFalse(ContinuityAudit.looksLikePromise("Mira climbed the stairs."))
         assertFalse(ContinuityAudit.looksLikePromise("The tower was cold and dark."))
+    }
+
+    @Test
+    fun registeredPromise_withNoPayoffChapterIsUnpaid() {
+        val promise = StoryPromise(
+            id = 1,
+            storyId = 1,
+            text = "I will find the silver key.",
+            setupChapterId = 1L
+        )
+        val report = ContinuityAudit.run(detail(promises = listOf(promise)), emptyMap())
+        assertEquals(1, report.registeredPromises.size)
+        val status = report.registeredPromises[0]
+        assertEquals(1, status.setupChapter)
+        assertEquals("I will find the silver key.", status.text)
+        assertFalse(status.paidOff)
+        assertNull(status.payoffChapter)
+        assertTrue(status.message.contains("No payoff chapter is tied yet"))
+    }
+
+    @Test
+    fun registeredPromise_tiedToALaterChapterIsPaidOff() {
+        val promise = StoryPromise(
+            id = 1,
+            storyId = 1,
+            text = "I will find the silver key.",
+            setupChapterId = 1L,
+            payoffChapterId = 2L
+        )
+        val report = ContinuityAudit.run(detail(promises = listOf(promise)), emptyMap())
+        val status = report.registeredPromises.single()
+        assertTrue(status.paidOff)
+        assertEquals(2, status.payoffChapter)
+        assertTrue(status.message.contains("Payoff tied to Chapter 2"))
+    }
+
+    @Test
+    fun registeredPromise_payoffMustComeAfterSetup() {
+        val sameChapter = StoryPromise(
+            id = 1,
+            storyId = 1,
+            text = "I will find the silver key.",
+            setupChapterId = 1L,
+            payoffChapterId = 1L
+        )
+        val report = ContinuityAudit.run(detail(promises = listOf(sameChapter)), emptyMap())
+        val status = report.registeredPromises.single()
+        assertFalse(status.paidOff)
+        assertNull(status.payoffChapter)
+        assertTrue(status.message.contains("must come after"))
+    }
+
+    @Test
+    fun registeredPromise_withMissingSetupChapterIsIgnored() {
+        val promise = StoryPromise(
+            id = 1,
+            storyId = 1,
+            text = "I will find the silver key.",
+            setupChapterId = 99L
+        )
+        val report = ContinuityAudit.run(detail(promises = listOf(promise)), emptyMap())
+        assertTrue(report.registeredPromises.isEmpty())
     }
 
     @Test

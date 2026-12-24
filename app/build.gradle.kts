@@ -16,8 +16,8 @@ android {
         applicationId = "com.mangotini.storyforge"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -60,6 +60,14 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
+
+    sourceSets {
+        getByName("androidTest").assets.srcDir("$projectDir/schemas")
+    }
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 kotlin {
@@ -91,6 +99,9 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.3.0")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    // Room's migration test helper reads schema JSON with kotlinx.serialization 1.8.1.
+    // Android test runtime inherits versions from debug runtime, so keep core aligned.
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-core:1.8.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
@@ -105,5 +116,6 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test:rules:1.7.0")
+    androidTestImplementation("androidx.room:room-testing:2.8.5")
     androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }

@@ -5,8 +5,13 @@ import com.mangotini.storyforge.data.Chapter
 import com.mangotini.storyforge.data.CharacterEntity
 import com.mangotini.storyforge.data.ContinuityEntry
 import com.mangotini.storyforge.data.PlaceEntity
+import com.mangotini.storyforge.data.ScenePlan
 import com.mangotini.storyforge.data.Story
+import com.mangotini.storyforge.data.StoryPromise
 import com.mangotini.storyforge.data.SubArc
+import com.mangotini.storyforge.data.TryFailAttempt
+import com.mangotini.storyforge.data.TryFailGoal
+import com.mangotini.storyforge.data.TryFailOutcomes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -290,6 +295,96 @@ class ContextBuilderTest {
         val skipped = success(skippedReq)
         assertTrue(skipped.userPrompt.contains("Purpose (must happen): (not set)"))
         assertFalse(skipped.userPrompt.contains("A reversal changes what Mira wants."))
+    }
+
+    @Test
+    fun craftToolsAreIncludedInTheChapterPrompt() {
+        val scene = ScenePlan(
+            id = 1,
+            storyId = 1,
+            chapterId = 2,
+            title = "The locked tower",
+            sceneGoal = "Reach the bell rope",
+            sceneConflict = "The stairs crumble",
+            sceneSetback = "The rope snaps",
+            sequelReaction = "Mira freezes",
+            sequelDilemma = "Climb without rope or retreat",
+            sequelDecision = "She searches for another way up"
+        )
+        val otherScene = scene.copy(id = 2, chapterId = 1, title = "Another chapter scene", sceneGoal = "Wrong chapter goal")
+        val goal = TryFailGoal(id = 1, storyId = 1, title = "Find the silver key")
+        val attempts = listOf(
+            TryFailAttempt(id = 1, goalId = 1, storyId = 1, position = 0, chapterId = 2, attempt = "Ask the ferryman", outcome = TryFailOutcomes.FAIL),
+            TryFailAttempt(id = 2, goalId = 1, storyId = 1, position = 1, chapterId = 2, attempt = "Search the tower", outcome = TryFailOutcomes.FAIL),
+            TryFailAttempt(id = 3, goalId = 1, storyId = 1, position = 2, chapterId = 2, attempt = "Trade the watch", outcome = TryFailOutcomes.WIN)
+        )
+        val promise = StoryPromise(
+            id = 1,
+            storyId = 1,
+            text = "I will find the silver key.",
+            setupChapterId = 1L,
+            payoffChapterId = 2L
+        )
+        val futurePromise = StoryPromise(
+            id = 2,
+            storyId = 1,
+            text = "Later I will climb the north wall.",
+            setupChapterId = 3L
+        )
+        val req = request().copy(
+            scenePlans = listOf(scene, otherScene),
+            tryFailGoals = listOf(goal),
+            tryFailAttempts = attempts,
+            promises = listOf(promise, futurePromise),
+            allChapters = listOf(
+                Chapter(id = 1, storyId = 1, number = 1),
+                chapter(),
+                Chapter(id = 3, storyId = 1, number = 3)
+            )
+        )
+        val pack = success(req)
+        val prompt = pack.userPrompt
+        assertTrue(prompt.contains("[SCENE AND SEQUEL PLAN FOR THIS CHAPTER]"))
+        assertTrue(prompt.contains("The locked tower"))
+        assertTrue(prompt.contains("Scene goal: Reach the bell rope"))
+        assertTrue(prompt.contains("Scene conflict: The stairs crumble"))
+        assertTrue(prompt.contains("Scene setback: The rope snaps"))
+        assertTrue(prompt.contains("Sequel reaction: Mira freezes"))
+        assertTrue(prompt.contains("Sequel dilemma: Climb without rope or retreat"))
+        assertTrue(prompt.contains("Sequel decision: She searches for another way up"))
+        assertFalse("A scene plan for another chapter is not sent", prompt.contains("Wrong chapter goal"))
+        assertTrue(prompt.contains("[TRY-FAIL CYCLES]"))
+        assertTrue(prompt.contains("Find the silver key"))
+        assertTrue(prompt.contains("2 fails before the win"))
+        assertTrue(prompt.contains("Try 1 (Chapter 2): Ask the ferryman — Fail"))
+        assertTrue(prompt.contains("Try 3 (Chapter 2): Trade the watch — Win"))
+        assertTrue(prompt.contains("[PROMISE AND PAYOFF REGISTER]"))
+        assertTrue(prompt.contains("Promise set up in Chapter 1: \"I will find the silver key.\" — payoff tied to Chapter 2"))
+        assertFalse("A promise set up later is not sent early", prompt.contains("north wall"))
+        assertTrue(pack.systemPrompt.contains("scene and sequel plans"))
+        assertTrue(pack.systemPrompt.contains("try-fail cycles"))
+        assertTrue(pack.systemPrompt.contains("promise and payoff register"))
+        assertTrue(pack.sectionsIncluded.contains("[SCENE AND SEQUEL PLAN FOR THIS CHAPTER]"))
+        assertTrue(pack.sectionsIncluded.contains("[TRY-FAIL CYCLES]"))
+        assertTrue(pack.sectionsIncluded.contains("[PROMISE AND PAYOFF REGISTER]"))
+    }
+
+    @Test
+    fun craftToolsFlagAGoalWonTooEasily() {
+        val goal = TryFailGoal(id = 1, storyId = 1, title = "Open the gate")
+        val attempt = TryFailAttempt(
+            id = 1,
+            goalId = 1,
+            storyId = 1,
+            position = 0,
+            chapterId = 2,
+            attempt = "Push the gate",
+            outcome = TryFailOutcomes.WIN
+        )
+        val req = request().copy(tryFailGoals = listOf(goal), tryFailAttempts = listOf(attempt))
+        val pack = success(req)
+        assertTrue(pack.userPrompt.contains("Goal: Open the gate — 0 fails before the win · 1 try"))
+        assertTrue(pack.userPrompt.contains("Flag: Won too easily: only 0 fails before the win."))
     }
 
     @Test

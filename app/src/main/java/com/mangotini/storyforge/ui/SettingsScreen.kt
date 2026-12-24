@@ -94,6 +94,7 @@ fun SettingsScreen(
     onDismissUpdate: () -> Unit,
     onInstallPermissionResult: (Boolean) -> Unit,
     installSettingsIntent: () -> android.content.Intent,
+    onOpenWhatsNew: () -> Unit,
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -477,6 +478,23 @@ fun SettingsScreen(
                 Text(
                     "Story Forge has no on-device AI model. If you have no provider or key, AI actions show a plain warning and do nothing; " +
                         "you can still plan and write every chapter by hand.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            SectionCard(title = "About") {
+                Text(
+                    "Installed: version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag("settings_about_version")
+                )
+                OutlinedButton(
+                    onClick = onOpenWhatsNew,
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_whats_new")
+                ) { Text("What's new") }
+                Text(
+                    "See what changed in each version, newest first. The list is bundled with the app and works offline.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

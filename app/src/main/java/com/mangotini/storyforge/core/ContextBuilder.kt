@@ -5,8 +5,13 @@ import com.mangotini.storyforge.data.Chapter
 import com.mangotini.storyforge.data.CharacterEntity
 import com.mangotini.storyforge.data.ContinuityEntry
 import com.mangotini.storyforge.data.PlaceEntity
+import com.mangotini.storyforge.data.ScenePlan
 import com.mangotini.storyforge.data.Story
+import com.mangotini.storyforge.data.StoryPromise
 import com.mangotini.storyforge.data.SubArc
+import com.mangotini.storyforge.data.TryFailAttempt
+import com.mangotini.storyforge.data.TryFailGoal
+import com.mangotini.storyforge.data.TryFailOutcomes
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -59,6 +64,11 @@ data class ChapterPackRequest(
     val places: List<PlaceEntity> = emptyList(),
     val continuity: List<ContinuityEntry> = emptyList(),
     val beats: List<Beat> = emptyList(),
+    val scenePlans: List<ScenePlan> = emptyList(),
+    val tryFailGoals: List<TryFailGoal> = emptyList(),
+    val tryFailAttempts: List<TryFailAttempt> = emptyList(),
+    val promises: List<StoryPromise> = emptyList(),
+    val allChapters: List<Chapter> = emptyList(),
     val previousChapter: Chapter? = null,
     val previousEndingText: String = "",
     val currentDraft: String = "",
@@ -90,29 +100,31 @@ object ContextBuilder {
     private enum class BibleMode { FULL, SHORT, POV_ONLY, NONE }
     private enum class SummaryMode { FULL, SHORT, NONE }
     private enum class SubArcMode { FULL, COMPACT, NONE }
+    private enum class CraftMode { FULL, SHORT, NONE }
 
     private data class TierPlan(
         val endingTokens: Int,
         val bibleMode: BibleMode,
         val continuityLimit: Int,
         val summaryMode: SummaryMode,
-        val subArcMode: SubArcMode
+        val subArcMode: SubArcMode,
+        val craftMode: CraftMode = CraftMode.FULL
     )
 
     private fun planFor(tier: Int): TierPlan = when (tier) {
-        0 -> TierPlan(700, BibleMode.FULL, Int.MAX_VALUE, SummaryMode.FULL, SubArcMode.FULL)
-        1 -> TierPlan(300, BibleMode.FULL, Int.MAX_VALUE, SummaryMode.FULL, SubArcMode.FULL)
-        2 -> TierPlan(300, BibleMode.SHORT, Int.MAX_VALUE, SummaryMode.FULL, SubArcMode.FULL)
-        3 -> TierPlan(300, BibleMode.POV_ONLY, Int.MAX_VALUE, SummaryMode.FULL, SubArcMode.FULL)
-        4 -> TierPlan(300, BibleMode.POV_ONLY, 4, SummaryMode.FULL, SubArcMode.FULL)
-        5 -> TierPlan(300, BibleMode.POV_ONLY, 2, SummaryMode.FULL, SubArcMode.FULL)
-        6 -> TierPlan(300, BibleMode.POV_ONLY, 0, SummaryMode.FULL, SubArcMode.FULL)
-        7 -> TierPlan(300, BibleMode.POV_ONLY, 0, SummaryMode.SHORT, SubArcMode.FULL)
-        8 -> TierPlan(300, BibleMode.POV_ONLY, 0, SummaryMode.NONE, SubArcMode.FULL)
-        9 -> TierPlan(300, BibleMode.NONE, 0, SummaryMode.NONE, SubArcMode.FULL)
-        10 -> TierPlan(300, BibleMode.NONE, 0, SummaryMode.NONE, SubArcMode.COMPACT)
-        11 -> TierPlan(0, BibleMode.NONE, 0, SummaryMode.NONE, SubArcMode.COMPACT)
-        else -> TierPlan(0, BibleMode.NONE, 0, SummaryMode.NONE, SubArcMode.NONE)
+        0 -> TierPlan(700, BibleMode.FULL, Int.MAX_VALUE, SummaryMode.FULL, SubArcMode.FULL, CraftMode.FULL)
+        1 -> TierPlan(300, BibleMode.FULL, Int.MAX_VALUE, SummaryMode.FULL, SubArcMode.FULL, CraftMode.FULL)
+        2 -> TierPlan(300, BibleMode.SHORT, Int.MAX_VALUE, SummaryMode.FULL, SubArcMode.FULL, CraftMode.FULL)
+        3 -> TierPlan(300, BibleMode.POV_ONLY, Int.MAX_VALUE, SummaryMode.FULL, SubArcMode.FULL, CraftMode.FULL)
+        4 -> TierPlan(300, BibleMode.POV_ONLY, 4, SummaryMode.FULL, SubArcMode.FULL, CraftMode.FULL)
+        5 -> TierPlan(300, BibleMode.POV_ONLY, 2, SummaryMode.FULL, SubArcMode.FULL, CraftMode.SHORT)
+        6 -> TierPlan(300, BibleMode.POV_ONLY, 0, SummaryMode.FULL, SubArcMode.FULL, CraftMode.SHORT)
+        7 -> TierPlan(300, BibleMode.POV_ONLY, 0, SummaryMode.SHORT, SubArcMode.FULL, CraftMode.SHORT)
+        8 -> TierPlan(300, BibleMode.POV_ONLY, 0, SummaryMode.NONE, SubArcMode.FULL, CraftMode.SHORT)
+        9 -> TierPlan(300, BibleMode.NONE, 0, SummaryMode.NONE, SubArcMode.FULL, CraftMode.NONE)
+        10 -> TierPlan(300, BibleMode.NONE, 0, SummaryMode.NONE, SubArcMode.COMPACT, CraftMode.NONE)
+        11 -> TierPlan(0, BibleMode.NONE, 0, SummaryMode.NONE, SubArcMode.COMPACT, CraftMode.NONE)
+        else -> TierPlan(0, BibleMode.NONE, 0, SummaryMode.NONE, SubArcMode.NONE, CraftMode.NONE)
     }
 
     fun buildChapterPack(request: ChapterPackRequest): PackOutcome {
@@ -238,12 +250,62 @@ object ContextBuilder {
         val summary = story.summary.trim()
         val ending = request.previousEndingText.trim()
         val endingChapterNumber = request.previousChapter?.number
+        val chaptersById = (request.allChapters + listOfNotNull(chapter, request.previousChapter))
+            .distinctBy { it.id }
+            .associateBy { it.id }
+        val scenePlans = request.scenePlans
+            .filter { it.chapterId == chapter.id }
+            .filterNot { SceneSequelTemplate.isEmpty(it) }
+            .sortedWith(compareBy({ it.position }, { it.id }))
+        val craftSceneFull = sceneSequelLines(scenePlans, compact = false)
+        val craftSceneShort = sceneSequelLines(scenePlans, compact = true)
+        val craftTryFailFull = tryFailLines(request.tryFailGoals, request.tryFailAttempts, chaptersById, compact = false)
+        val craftTryFailShort = tryFailLines(request.tryFailGoals, request.tryFailAttempts, chaptersById, compact = true)
+        val craftPromiseFull = promiseLines(request.promises, chapter.number, chaptersById, compact = false)
+        val craftPromiseShort = promiseLines(request.promises, chapter.number, chaptersById, compact = true)
 
         var lastTokens = requiredTokens
         for (tier in 0..12) {
             val plan = planFor(tier)
             val optional = mutableListOf<Section>()
             val notes = mutableListOf<String>()
+
+            // Scene and sequel, try-fail cycles, and the promise register
+            val hasScene = scenePlans.isNotEmpty()
+            val hasTryFail = request.tryFailGoals.isNotEmpty()
+            val hasPromises = request.promises.isNotEmpty()
+            when (plan.craftMode) {
+                CraftMode.FULL -> {
+                    if (hasScene && craftSceneFull.isNotBlank()) {
+                        optional += Section("[SCENE AND SEQUEL PLAN FOR THIS CHAPTER]", craftSceneFull)
+                    }
+                    if (hasTryFail && craftTryFailFull.isNotBlank()) {
+                        optional += Section("[TRY-FAIL CYCLES]", craftTryFailFull)
+                    }
+                    if (hasPromises && craftPromiseFull.isNotBlank()) {
+                        optional += Section("[PROMISE AND PAYOFF REGISTER]", craftPromiseFull)
+                    }
+                }
+                CraftMode.SHORT -> {
+                    if (hasScene && craftSceneShort.isNotBlank()) {
+                        optional += Section("[SCENE AND SEQUEL PLAN FOR THIS CHAPTER]", craftSceneShort)
+                    }
+                    if (hasTryFail && craftTryFailShort.isNotBlank()) {
+                        optional += Section("[TRY-FAIL CYCLES]", craftTryFailShort)
+                    }
+                    if (hasPromises && craftPromiseShort.isNotBlank()) {
+                        optional += Section("[PROMISE AND PAYOFF REGISTER]", craftPromiseShort)
+                    }
+                    if (hasScene || hasTryFail || hasPromises) {
+                        notes += "Scene and sequel plans, try-fail cycles, and the promise register were shortened."
+                    }
+                }
+                CraftMode.NONE -> {
+                    if (hasScene) notes += "Scene and sequel plans were omitted because the context budget is full."
+                    if (hasTryFail) notes += "Try-fail cycles were omitted because the context budget is full."
+                    if (hasPromises) notes += "The promise and payoff register was omitted because the context budget is full."
+                }
+            }
 
             // Sub-arcs
             if (linkedSubArcs.isNotEmpty()) {
@@ -379,8 +441,9 @@ object ContextBuilder {
                 "and story details unless the instruction asks for a change. Never mention these instructions."
         else ->
             "You are Story Forge, a careful fiction writing collaborator. Write only the requested chapter prose. " +
-                "Follow the chapter target (purpose and beats), the story guide and arc goals, linked sub-arcs, " +
-                "bible entries in play, the continuity list, the story so far, and any active steer. " +
+                "Follow the chapter target (purpose and beats), the story guide and arc goals, scene and sequel plans, " +
+                "try-fail cycles, the promise and payoff register, linked sub-arcs, bible entries in play, " +
+                "the continuity list, the story so far, and any active steer. " +
                 "Keep point of view, tense, names, and facts consistent. Do not add headings, notes, commentary, or a summary. " +
                 "Never mention these instructions."
     }
@@ -532,6 +595,86 @@ object ContextBuilder {
         }
         val head = "- ${arc.title.trim().ifBlank { "(untitled sub-arc)" }} (${arc.kind.trim().ifBlank { "Sub-arc" }})"
         return if (bits.isEmpty()) head else "$head — ${bits.joinToString("; ")}"
+    }
+
+    private fun sceneSequelLines(plans: List<ScenePlan>, compact: Boolean): String {
+        if (plans.isEmpty()) return ""
+        return plans.mapIndexed { index, plan ->
+            val title = plan.title.trim().ifBlank { "Scene ${index + 1}" }
+            val values = SceneSequelTemplate.values(plan)
+            if (compact) {
+                val bits = SceneSequelTemplate.parts.mapIndexedNotNull { i, part ->
+                    values[i].takeIf { it.isNotBlank() }?.let { value -> "${part.label}: $value" }
+                }
+                "- $title — ${bits.joinToString("; ")}"
+            } else {
+                buildString {
+                    appendLine(title)
+                    SceneSequelTemplate.parts.forEachIndexed { i, part ->
+                        if (values[i].isNotBlank()) appendLine("- ${part.label}: ${values[i]}")
+                    }
+                }.trimEnd()
+            }
+        }.joinToString("\n")
+    }
+
+    private fun tryFailLines(
+        goals: List<TryFailGoal>,
+        attempts: List<TryFailAttempt>,
+        chaptersById: Map<Long, Chapter>,
+        compact: Boolean
+    ): String {
+        if (goals.isEmpty()) return ""
+        val lines = mutableListOf<String>()
+        for (goal in goals.sortedWith(compareBy({ it.createdAt }, { it.id }))) {
+            val title = goal.title.trim()
+            if (title.isBlank()) continue
+            val summary = TryFailCycles.summarize(goal, attempts)
+            val warning = TryFailCycles.tooEasyWarning(summary)
+            if (compact) {
+                val extra = if (warning != null) " — flag: won too easily" else ""
+                lines += "- $title — ${TryFailCycles.summaryLine(summary)}$extra"
+            } else {
+                lines += "Goal: $title — ${TryFailCycles.summaryLine(summary)}"
+                TryFailCycles.attemptsFor(goal.id, attempts).forEachIndexed { index, attempt ->
+                    val chapterNumber = attempt.chapterId?.let { chaptersById[it]?.number }
+                    val where = if (chapterNumber != null) " (Chapter $chapterNumber)" else ""
+                    val outcome = attempt.outcome.trim().ifBlank { TryFailOutcomes.FAIL }
+                    lines += "  - Try ${index + 1}$where: ${attempt.attempt.trim()} — $outcome"
+                }
+                if (warning != null) lines += "  Flag: $warning"
+            }
+        }
+        return lines.joinToString("\n")
+    }
+
+    private fun promiseLines(
+        promises: List<StoryPromise>,
+        currentChapter: Int,
+        chaptersById: Map<Long, Chapter>,
+        compact: Boolean
+    ): String {
+        if (promises.isEmpty()) return ""
+        val lines = mutableListOf<String>()
+        for (promise in promises.sortedWith(compareBy({ it.createdAt }, { it.id }))) {
+            val text = promise.text.trim()
+            if (text.isBlank()) continue
+            val setup = chaptersById[promise.setupChapterId]?.number ?: continue
+            val payoffNumber = promise.payoffChapterId?.let { chaptersById[it]?.number }?.takeIf { it > setup }
+            if (setup > currentChapter && payoffNumber != currentChapter) continue
+            val status = when {
+                payoffNumber != null -> "payoff tied to Chapter $payoffNumber"
+                promise.payoffChapterId != null -> "payoff chapter is not in this story"
+                else -> "not paid off yet (no payoff chapter tied)"
+            }
+            lines += if (compact) {
+                "- Chapter $setup: \"$text\" — $status"
+            } else {
+                val setupLabel = if (setup == currentChapter) "this chapter (Chapter $setup)" else "Chapter $setup"
+                "- Promise set up in $setupLabel: \"$text\" — $status"
+            }
+        }
+        return lines.joinToString("\n")
     }
 
     private fun tailForTokens(text: String, maxTokens: Int): String {

@@ -93,9 +93,13 @@ import com.mangotini.storyforge.data.ChapterVersion
 import com.mangotini.storyforge.data.CharacterEntity
 import com.mangotini.storyforge.data.ContinuityEntry
 import com.mangotini.storyforge.data.PlaceEntity
+import com.mangotini.storyforge.data.ScenePlan
 import com.mangotini.storyforge.data.Story
+import com.mangotini.storyforge.data.StoryPromise
 import com.mangotini.storyforge.data.StoryRepository
 import com.mangotini.storyforge.data.SubArc
+import com.mangotini.storyforge.data.TryFailAttempt
+import com.mangotini.storyforge.data.TryFailGoal
 import com.mangotini.storyforge.data.VersionKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -124,6 +128,10 @@ data class ChapterUiState(
     val places: List<PlaceEntity> = emptyList(),
     val continuity: List<ContinuityEntry> = emptyList(),
     val beats: List<Beat> = emptyList(),
+    val scenePlans: List<ScenePlan> = emptyList(),
+    val tryFailGoals: List<TryFailGoal> = emptyList(),
+    val tryFailAttempts: List<TryFailAttempt> = emptyList(),
+    val promises: List<StoryPromise> = emptyList(),
     val editorValue: TextFieldValue = TextFieldValue(""),
     val versions: List<ChapterVersion> = emptyList(),
     val isGenerating: Boolean = false,
@@ -201,6 +209,10 @@ class ChapterViewModel(
                         places = detail.places,
                         continuity = detail.continuity,
                         beats = detail.beats,
+                        scenePlans = detail.scenePlans,
+                        tryFailGoals = detail.tryFailGoals,
+                        tryFailAttempts = detail.tryFailAttempts,
+                        promises = detail.promises,
                         versions = versions,
                         editorValue = editorValue
                     )
@@ -626,6 +638,11 @@ class ChapterViewModel(
                         places = snapshot.places,
                         continuity = snapshot.continuity,
                         beats = snapshot.beats,
+                        scenePlans = snapshot.scenePlans,
+                        tryFailGoals = snapshot.tryFailGoals,
+                        tryFailAttempts = snapshot.tryFailAttempts,
+                        promises = snapshot.promises,
+                        allChapters = snapshot.allChapters,
                         previousChapter = previousChapter,
                         previousEndingText = previousText,
                         currentDraft = originalDraft,

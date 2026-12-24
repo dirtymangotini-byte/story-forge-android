@@ -15,9 +15,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  APK_ASSET: story-forge-0.2.0-debug.apk
-  APP_VERSION: "0.2.0"
-  APP_BUILD: "2"
+  APK_ASSET: story-forge-0.3.0-debug.apk
+  APP_VERSION: "0.3.0"
+  APP_BUILD: "3"
 
 jobs:
   build:
@@ -77,7 +77,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: story-forge-debug-apk
-          path: story-forge-0.2.0-debug.apk
+          path: story-forge-0.3.0-debug.apk
           if-no-files-found: error
 
   emulator:
@@ -154,7 +154,7 @@ jobs:
           if-no-files-found: ignore
 
   publish:
-    name: Publish v0.2.0 debug APK
+    name: Publish v0.3.0 debug APK
     needs: [ build, emulator ]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
@@ -173,12 +173,12 @@ jobs:
           name: story-forge-debug-apk
           path: dist
 
-      - name: Check that tag v0.2.0 does not exist
+      - name: Check that tag v0.3.0 does not exist
         id: tag_check
         run: |
-          if git rev-parse -q --verify "refs/tags/v0.2.0" > /dev/null; then
+          if git rev-parse -q --verify "refs/tags/v0.3.0" > /dev/null; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "Tag v0.2.0 already exists. This workflow never overwrites an existing tag; skipping the versioned release."
+            echo "Tag v0.3.0 already exists. This workflow never overwrites an existing tag; skipping the versioned release."
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
@@ -191,15 +191,15 @@ jobs:
 
       # One release per version, tagged v<version>. The in-app updater reads the marker
       # line "Version <name> · build <versionCode>" and the asset story-forge-<version>-debug.apk.
-      - name: Create tag v0.2.0 and GitHub release
+      - name: Create tag v0.3.0 and GitHub release
         if: steps.tag_check.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.2.0 "dist/$APK_ASSET" \
+          gh release create v0.3.0 "dist/$APK_ASSET" \
             --target "$GITHUB_SHA" \
-            --title "Story Forge v0.2.0" \
-            --notes-file .github/release-notes-v0.2.0.md
+            --title "Story Forge v0.3.0" \
+            --notes-file .github/release-notes-v0.3.0.md
 
       # Older installed apps that do not know versioned releases look at android-latest.
       # Keep it pointing at the newest APK only. The updater prefers the versioned release.
