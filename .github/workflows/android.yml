@@ -1,35 +1,232 @@
-name: Bootstrap v0.2.0 files
+name: Android CI
 
 on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  APK_ASSET: story-forge-0.2.0-debug.apk
+  APP_VERSION: "0.2.0"
+  APP_BUILD: "2"
 
 jobs:
-  apply:
+  build:
+    name: Unit tests and debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
     steps:
-      - name: Check out validation branch
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Check version matches release
+        run: |
+          grep -q "versionName = \"$APP_VERSION\"" app/build.gradle.kts
+          grep -q "versionCode = $APP_BUILD" app/build.gradle.kts
+
+      - name: Run JVM unit tests
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Build debug APK
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Verify APK signature and metadata
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$APK" | grep -q "versionName='$APP_VERSION'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$APK" | grep -q "versionCode='$APP_BUILD'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$APK" | grep -q "minSdkVersion:'26'"
+
+      - name: Stage release APK asset
+        run: cp app/build/outputs/apk/debug/app-debug.apk "$APK_ASSET"
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: story-forge-debug-apk
+          path: story-forge-0.2.0-debug.apk
+          if-no-files-found: error
+
+  emulator:
+    name: API 36 emulator journey
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "emulator" "system-images;android-36;google_apis;x86_64"
+
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build app and test APKs
+        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+
+      - name: Run API 36 emulator journey (MockWebServer, no real keys)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          avd-name: story-forge-api36
+          force-avd-creation: false
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none
+          disable-animations: true
+          script: |
+            adb wait-for-device
+            adb shell settings put secure show_ime_with_hard_keyboard 0 || true
+            set +e
+            ./gradlew --no-daemon connectedDebugAndroidTest
+            rc=$?
+            mkdir -p emulator-artifacts
+            adb exec-out screencap -p > emulator-artifacts/emulator-final.png || true
+            adb logcat -d > emulator-artifacts/logcat.txt || true
+            exit $rc
+
+      - name: Upload emulator test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-artifacts
+          path: |
+            emulator-artifacts/
+            app/build/reports/androidTests/connected/
+            app/build/outputs/androidTest-results/connected/
+          if-no-files-found: ignore
+
+  publish:
+    name: Publish v0.2.0 debug APK
+    needs: [ build, emulator ]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out source with tags
         uses: actions/checkout@v4
         with:
-          ref: v0-2-validation
           fetch-depth: 0
 
-      - name: Apply v0.2.0 source archive
+      - name: Download debug APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: story-forge-debug-apk
+          path: dist
+
+      - name: Check that tag v0.2.0 does not exist
+        id: tag_check
         run: |
-          set -euo pipefail
-          cat bootstrap/chunk-*.b64 | base64 -d > /tmp/v020.txz
-          echo "0538cebf29ed9ad5d614847365377f159e3513be3623836b848f32d63496bb9d  /tmp/v020.txz" | sha256sum -c -
-          tar -xJf /tmp/v020.txz -C .
-          git config user.name "story-forge-ci"
-          git config user.email "story-forge-ci@users.noreply.github.com"
-          git add app README.md .github/release-notes-v0.2.0.md
-          if git diff --cached --quiet; then
-            echo "No source changes to commit."
+          if git rev-parse -q --verify "refs/tags/v0.2.0" > /dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Tag v0.2.0 already exists. This workflow never overwrites an existing tag; skipping the versioned release."
           else
-            git commit -m "Story Forge v0.2.0"
-            git push origin HEAD:v0-2-validation
+            echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
-          git log -1 --stat | head -40
+
+      - name: Verify APK artifact
+        if: steps.tag_check.outputs.exists == 'false'
+        run: |
+          test -s "dist/$APK_ASSET"
+          sha256sum "dist/$APK_ASSET"
+
+      # One release per version, tagged v<version>. The in-app updater reads the marker
+      # line "Version <name> · build <versionCode>" and the asset story-forge-<version>-debug.apk.
+      - name: Create tag v0.2.0 and GitHub release
+        if: steps.tag_check.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.2.0 "dist/$APK_ASSET" \
+            --target "$GITHUB_SHA" \
+            --title "Story Forge v0.2.0" \
+            --notes-file .github/release-notes-v0.2.0.md
+
+      # Older installed apps that do not know versioned releases look at android-latest.
+      # Keep it pointing at the newest APK only. The updater prefers the versioned release.
+      - name: Update android-latest release with newest APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES=$(cat <<EOF
+          Version $APP_VERSION · build $APP_BUILD
+
+          This page points at the newest APK: Story Forge $APP_VERSION, build (versionCode) $APP_BUILD, from commit $GITHUB_SHA.
+
+          The APK file is named \`$APK_ASSET\`. The versioned release for this build is tagged \`v$APP_VERSION\`.
+          EOF
+          )
+          if gh release view android-latest > /dev/null 2>&1; then
+            gh release edit android-latest --title "Story Forge — Android APK" --notes "$NOTES"
+            for old in $(gh release view android-latest --json assets -q '.assets[].name'); do
+              if [ "$old" != "$APK_ASSET" ]; then
+                gh release delete-asset android-latest "$old" -y
+              fi
+            done
+            gh release upload android-latest "dist/$APK_ASSET" --clobber
+          else
+            gh release create android-latest "dist/$APK_ASSET" \
+              --target "$GITHUB_SHA" \
+              --title "Story Forge — Android APK" \
+              --latest=false \
+              --notes "$NOTES"
+          fi
