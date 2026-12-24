@@ -20,6 +20,19 @@ jobs:
       - name: Apply v0.3.0 archive
         run: |
           set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          c0 = Path('bootstrap/chunk-00.b64').read_text().strip()
+          c0 = c0.replace('PJBA99o+KUEk/5Jj', 'PJBA99o+KUEEk/5Jj')
+          c0 = c0.replace('tvXRH0QEJq', 'tvXHRH0QEJq')
+          Path('bootstrap/chunk-00.b64').write_text(c0)
+          c2 = Path('bootstrap/chunk-02.b64').read_text().strip()
+          c2 = c2.replace('GLCGAtneeZMU6', 'GLCGAteeZMU6')
+          Path('bootstrap/chunk-02.b64').write_text(c2)
+          c3 = Path('bootstrap/chunk-03.b64').read_text().strip()
+          c3 = c3.replace('wGA4BkTOG', 'wGA4BKTOG')
+          Path('bootstrap/chunk-03.b64').write_text(c3)
+          PY
           cat bootstrap/chunk-*.b64 | tr -d '\n' | base64 -d > /tmp/v030.txz
           rm -rf /tmp/v030 && mkdir -p /tmp/v030
           tar -xJf /tmp/v030.txz -C /tmp/v030
