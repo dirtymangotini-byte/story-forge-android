@@ -22,10 +22,9 @@ jobs:
           set -euo pipefail
           cat .bootstrap/chunk-* | base64 -d | tar -xJf -
           rm -rf .bootstrap
-          rm -f .github/workflows/bootstrap.yml
           rm -f .github/bootstrap-workflow-tmp.yml
+          rm -f .github/workflows/android.yml
           test -f app/build.gradle.kts
-          test -f .github/workflows/android.yml
           test -f app/story-forge-debug.keystore
           echo "Extracted $(git status --short | wc -l) changed paths"
 
@@ -35,5 +34,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
+          git reset -q -- .github/workflows
           git commit -m "Add Story Forge P1 source"
           git push origin HEAD:p1-validation
