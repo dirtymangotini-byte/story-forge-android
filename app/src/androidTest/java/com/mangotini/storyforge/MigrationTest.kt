@@ -89,6 +89,9 @@ class MigrationTest {
                 assertTrue(cursor.moveToFirst())
                 assertEquals(1, cursor.getInt(0))
             }
+            // MigrationTestHelper opens a raw connection, so enable foreign keys to check
+            // the cascade and SET NULL rules that Room enforces in the app.
+            db.execSQL("PRAGMA foreign_keys=ON")
             // Deleting the old chapter must cascade to scene plans and the promise setup, and
             // clear the attempt's chapter link while keeping the attempt.
             db.execSQL("DELETE FROM chapters WHERE id = 10")
